@@ -1,0 +1,11 @@
+# Notes for Claude
+
+- This is Noah's personal Bible study notebook. The code is public; the notes live only in the Railway Postgres
+  database. Never put note content, the password or the API token in the repo.
+- Reference parsing lives in `public/refs.js` and is shared by the server and browser. If you change it, run
+  `node test/refs.test.js`, then call `POST /api/reindex` on the live app so stored references are recomputed.
+- Adding notes for Noah (e.g. transcribed photos of his handwritten Bible notes): use `POST /api/notes/bulk`
+  with one note per passage. Put the main verses in `passage`, keep his wording, and set `source` and `tags`.
+- No emojis or decorative symbols anywhere. Visual style matches his Evangelism site: cream background,
+  navy top bar, gold accents.
+- His Bible is the ESV, so "Read" links open Bible Gateway in ESV.

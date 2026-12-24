@@ -1,0 +1,138 @@
+// Bible Notes: a small personal notes app with verse-aware search.
+const crypto = require("crypto");
+const path = require("path");
+const express = require("express");
+const db = require("./db");
+const Refs = require("./public/refs.js");
+
+const PORT = process.env.PORT || 3000;
+const PASSWORD = process.env.APP_PASSWORD || "";
+const API_TOKEN = process.env.API_TOKEN || "";
+// Sessions stay valid across deploys; changing the password signs everyone out.
+const SECRET = process.env.SESSION_SECRET ||
+  crypto.createHash("sha256").update("bible-notes:" + PASSWORD + ":" + API_TOKEN).digest("hex");
+const DAYS = 90;
+
+if (!PASSWORD) console.warn("APP_PASSWORD is not set: nobody can sign in until it is.");
+
+const app = express();
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "5mb" }));
+
+// ---- Auth: a signed cookie for the browser, a bearer token for scripts (Claude). ----
+const sign = (v) => crypto.createHmac("sha256", SECRET).update(v).digest("base64url");
+const same = (a, b) => {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+function cookieValue(req, name) {
+  const m = String(req.headers.cookie || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+function signedIn(req) {
+  const auth = req.headers.authorization || "";
+  if (API_TOKEN && auth.startsWith("Bearer ") && same(auth.slice(7), API_TOKEN)) return true;
+  const c = cookieValue(req, "bn_session");
+  if (!c) return false;
+  const [exp, sig] = c.split(".");
+  return sig && same(sig, sign(exp)) && +exp > Date.now();
+}
+const tries = new Map();
+app.post("/api/login", (req, res) => {
+  const ip = req.ip;
+  const t = tries.get(ip) || { n: 0, at: Date.now() };
+  if (Date.now() - t.at > 15 * 60e3) { t.n = 0; t.at = Date.now(); }
+  if (t.n >= 10) return res.status(429).json({ error: "Too many tries. Wait 15 minutes." });
+  if (!PASSWORD || !same(String(req.body.password || ""), PASSWORD)) {
+    t.n++; tries.set(ip, t);
+    return res.status(401).json({ error: "Wrong password." });
+  }
+  tries.delete(ip);
+  const exp = String(Date.now() + DAYS * 864e5);
+  res.setHeader("Set-Cookie", `bn_session=${exp}.${sign(exp)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DAYS * 86400}${req.secure ? "; Secure" : ""}`);
+  res.json({ ok: true });
+});
+app.post("/api/logout", (req, res) => {
+  res.setHeader("Set-Cookie", "bn_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+  res.json({ ok: true });
+});
+app.get("/api/me", (req, res) => res.json({ signedIn: signedIn(req) }));
+app.get("/health", (req, res) => res.send("ok"));
+
+app.use("/api", (req, res, next) => (signedIn(req) ? next() : res.status(401).json({ error: "Sign in first." })));
+
+// ---- Notes API ----
+const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
+  console.error(e);
+  res.status(500).json({ error: "Something went wrong." });
+});
+const opts = (q) => ({ source: q.source || "", tag: q.tag || "", limit: q.limit });
+
+app.get("/api/meta", wrap(async (req, res) => {
+  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts() });
+}));
+app.get("/api/notes", wrap(async (req, res) => {
+  if (req.query.q && String(req.query.q).trim()) return res.json(await db.search(req.query.q, opts(req.query)));
+  res.json({ kind: "recent", notes: await db.list(opts(req.query)) });
+}));
+app.get("/api/notes/:id", wrap(async (req, res) => {
+  const n = await db.get(+req.params.id);
+  n ? res.json(n) : res.status(404).json({ error: "Not found." });
+}));
+app.post("/api/notes", wrap(async (req, res) => {
+  const body = req.body || {};
+  if (!String(body.body || "").trim() && !String(body.title || "").trim()) return res.status(400).json({ error: "A note needs a title or text." });
+  res.status(201).json(await db.create(body));
+}));
+// Many notes at once, e.g. transcribed pages: { notes: [ {title, passage, body, source, tags}, ... ] }
+app.post("/api/notes/bulk", wrap(async (req, res) => {
+  const list = Array.isArray(req.body && req.body.notes) ? req.body.notes.slice(0, 500) : [];
+  const ids = [];
+  for (const n of list) if (String(n.body || n.title || "").trim()) ids.push((await db.create(n)).id);
+  res.status(201).json({ created: ids.length, ids });
+}));
+app.put("/api/notes/:id", wrap(async (req, res) => {
+  const n = await db.update(+req.params.id, req.body || {});
+  n ? res.json(n) : res.status(404).json({ error: "Not found." });
+}));
+app.delete("/api/notes/:id", wrap(async (req, res) => {
+  (await db.remove(+req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: "Not found." });
+}));
+app.get("/api/chapter/:book/:ch", wrap(async (req, res) => {
+  const book = +req.params.book, ch = +req.params.ch;
+  if (!(book >= 1 && book <= 66 && ch >= 1 && ch <= Refs.chapters(book))) return res.status(404).json({ error: "No such chapter." });
+  res.json({ book, ch, name: Refs.name(book), chapters: Refs.chapters(book), notes: await db.chapter(book, ch) });
+}));
+app.get("/api/book/:book", wrap(async (req, res) => {
+  const book = +req.params.book;
+  if (!(book >= 1 && book <= 66)) return res.status(404).json({ error: "No such book." });
+  res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await db.counts(book) });
+}));
+app.post("/api/reindex", wrap(async (req, res) => res.json({ notes: await db.reindex() })));
+
+// ---- Export: everything, as JSON or Markdown ----
+app.get("/api/export.json", wrap(async (req, res) => {
+  res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json({ exported: new Date().toISOString(), notes: await db.all() });
+}));
+app.get("/api/export.md", wrap(async (req, res) => {
+  const notes = await db.all();
+  const md = notes.map((n) => [
+    `## ${n.title || "(untitled)"}`,
+    n.passage ? `Passage: ${n.passage}` : "",
+    `Source: ${n.source}${n.tags.length ? " | Tags: " + n.tags.join(", ") : ""} | Updated: ${new Date(n.updated_at).toISOString().slice(0, 10)}`,
+    "",
+    n.body,
+  ].filter((l, i) => l !== "" || i === 3).join("\n")).join("\n\n---\n\n");
+  res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.md"`);
+  res.send(`# Bible Notes\n\nExported ${new Date().toISOString().slice(0, 10)}, ${notes.length} notes.\n\n${md}\n`);
+}));
+
+// ---- The app itself ----
+app.use(express.static(path.join(__dirname, "public"), { maxAge: 0, index: "index.html" }));
+app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+
+db.migrate()
+  .then(() => app.listen(PORT, () => console.log(`Bible Notes listening on ${PORT}`)))
+  .catch((e) => { console.error("Database setup failed:", e); process.exit(1); });
