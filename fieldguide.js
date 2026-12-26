@@ -1,0 +1,179 @@
+// Field Guide connection: loads the owner's evangelism site content (github.com/noah-austin/Evangelism)
+// and files every Answer, Conviction, gospel step and Reason to Believe under the verses it cites.
+// The Field Guide stays the one place this content is edited; Darash only reads it.
+const vm = require("vm");
+const Refs = require("./public/refs.js");
+
+const REPO_RAW = process.env.FIELD_GUIDE_RAW || "https://raw.githubusercontent.com/noah-austin/Evangelism/main/";
+const SITE = process.env.FIELD_GUIDE_URL || "";
+const FILES = ["verses", "objections", "convictions", "paths", "evidence"];
+const REFRESH_MS = 30 * 60 * 1000;
+
+// Sections Darash shows, with the field that holds each item's short description.
+const SECTIONS = {
+  objections: { title: "Answers", list: "objections", cats: "objectionCategories" },
+  convictions: { title: "My Convictions", list: "convictions", cats: "convictionCategories" },
+  paths: { title: "The Gospel", list: "paths" },
+  evidence: { title: "Reasons to Believe", list: "evidence" },
+};
+
+let state = { data: null, loadedAt: null, error: null, items: new Map(), refIndex: [], verseText: {} };
+
+async function fetchText(url) {
+  const res = await fetch(url, { headers: { "Cache-Control": "no-cache" } });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.text();
+}
+
+// The data files assign to window.DATA; run them in an empty sandbox (no require, no process).
+function evaluate(sources) {
+  const ctx = {};
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  for (const [name, code] of sources) vm.runInContext(code, ctx, { filename: name + ".js", timeout: 2000 });
+  return JSON.parse(JSON.stringify(ctx.DATA || {}));
+}
+
+// Every [[Ref]] in any text field, plus "verses" arrays, anywhere inside an item.
+function refsIn(item) {
+  const found = new Set();
+  (function walk(v, key) {
+    if (typeof v === "string") {
+      if (key === "verses") found.add(v);
+      for (const m of v.matchAll(/\[\[([^\]]+)\]\]/g)) found.add(m[1].trim());
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, k);
+  })(item, "");
+  return [...found];
+}
+
+function parseRef(ref) {
+  const r = Refs.extract(ref)[0];
+  return r ? { book: r.book, ch: r.ch, vs: r.vs, ve: r.ve } : null;
+}
+
+function build(data) {
+  const items = new Map();
+  const refIndex = [];
+  for (const [sec, cfg] of Object.entries(SECTIONS)) {
+    for (const it of data[cfg.list] || []) {
+      const key = `${sec}/${it.id}`;
+      const refs = refsIn(it);
+      const title = sec === "objections" ? it.title : it.title;
+      items.set(key, { section: sec, id: it.id, title, topic: it.topic || "", category: it.category || "", refs });
+      for (const ref of refs) {
+        const r = parseRef(ref);
+        if (r) refIndex.push({ key, ref, ...r });
+      }
+    }
+  }
+  const verseText = {};
+  for (const v of data.verses || []) verseText[v.ref] = { text: v.text, tag: v.tag || "" };
+  return { items, refIndex, verseText };
+}
+
+async function load() {
+  try {
+    const sources = await Promise.all(FILES.map(async (f) => [f, await fetchText(`${REPO_RAW}data/${f}.js`)]));
+    const data = evaluate(sources);
+    state = { data, loadedAt: new Date(), error: null, ...build(data) };
+    console.log(`Field Guide loaded: ${state.items.size} pages, ${state.refIndex.length} verse links`);
+  } catch (e) {
+    state.error = e.message;
+    console.error("Field Guide load failed:", e.message);
+  }
+}
+
+function start() {
+  load();
+  setInterval(load, REFRESH_MS).unref();
+}
+
+const overlaps = (e, book, ch, vs, ve) =>
+  e.book === book && e.ch === ch &&
+  (vs == null || e.vs == null || (e.vs <= (ve || vs) && (e.ve || e.vs) >= vs));
+
+function summary(key, extra) {
+  const it = state.items.get(key);
+  return it ? { key, section: it.section, id: it.id, title: it.title, topic: it.topic, category: it.category, ...extra } : null;
+}
+
+// Field Guide pages that cite a passage. With a chapter only, also lists which verses each cites.
+function forPassage(book, ch, vs, ve) {
+  const hits = new Map();
+  for (const e of state.refIndex) {
+    if (!overlaps(e, book, ch, vs, ve)) continue;
+    if (!hits.has(e.key)) hits.set(e.key, new Set());
+    hits.get(e.key).add(e.ref);
+  }
+  return [...hits].map(([key, refs]) => summary(key, { refs: [...refs] })).filter(Boolean);
+}
+
+// For a chapter: { verse: count of Field Guide pages } ("0" = cites the whole chapter).
+function verseCounts(book, ch) {
+  const out = {};
+  const seen = new Set();
+  for (const e of state.refIndex) {
+    if (e.book !== book || e.ch !== ch) continue;
+    const from = e.vs || 0, to = e.vs ? e.ve || e.vs : 0;
+    for (let v = from; v <= to; v++) {
+      const k = v + "|" + e.key;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out[v] = (out[v] || 0) + 1;
+    }
+  }
+  return out;
+}
+
+function list() {
+  if (!state.data) return { error: state.error || "The Field Guide hasn't loaded yet.", sections: [] };
+  return {
+    site: SITE,
+    loadedAt: state.loadedAt,
+    sections: Object.entries(SECTIONS).map(([sec, cfg]) => ({
+      id: sec,
+      title: cfg.title,
+      categories: cfg.cats ? state.data[cfg.cats] || [] : [],
+      items: (state.data[cfg.list] || []).map((it) => ({
+        id: it.id,
+        title: it.title,
+        topic: it.topic || "",
+        category: it.category || "",
+        summary: it.oneLiner || it.summary || "",
+      })),
+    })),
+  };
+}
+
+// One page, with the text of every verse it cites (from the Field Guide's checked NASB 1995 verses).
+function page(sec, id) {
+  if (!state.data || !SECTIONS[sec]) return null;
+  const item = (state.data[SECTIONS[sec].list] || []).find((x) => x.id === id);
+  if (!item) return null;
+  const verses = {};
+  for (const ref of refsIn(item)) if (state.verseText[ref]) verses[ref] = state.verseText[ref];
+  // Titles for {{Label|section/id}} links that Darash can open.
+  return { section: sec, sectionTitle: SECTIONS[sec].title, site: SITE, item, verses };
+}
+
+// Plain-text search over titles, topics and Say lines.
+function search(q) {
+  if (!state.data) return [];
+  const words = String(q).toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  if (!words.length) return [];
+  const out = [];
+  for (const [sec, cfg] of Object.entries(SECTIONS)) {
+    for (const it of state.data[cfg.list] || []) {
+      const hay = [it.title, it.topic, it.oneLiner, it.summary, it.lead, it.inBrief, (it.alsoAsked || []).join(" ")]
+        .filter(Boolean).join(" ").toLowerCase();
+      const score = words.reduce((s, w) => s + (hay.includes(w) ? 1 : 0), 0);
+      if (score === words.length || (words.length > 2 && score >= words.length - 1)) out.push({ score, s: summary(`${sec}/${it.id}`) });
+    }
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 12).map((x) => x.s);
+}
+
+const supported = (sec) => Object.prototype.hasOwnProperty.call(SECTIONS, sec);
+
+module.exports = { start, load, list, page, forPassage, verseCounts, search, supported, status: () => ({ loadedAt: state.loadedAt, error: state.error, pages: state.items.size }) };

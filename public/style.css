@@ -131,3 +131,26 @@ a.card:hover { border-color: var(--ask); }
 .lex-head { margin: 4px 0 4px; }
 .lexdef { font-size: 0.92rem; line-height: 1.5; }
 .lexdef p { margin: 0 0 0.5em; }
+
+/* Field Guide pages inside Darash */
+.fg-kind { text-transform: uppercase; letter-spacing: 0.6px; font-size: 0.72rem; color: var(--ask); font-weight: 600; }
+.fg-head { color: var(--ask); }
+.fg-row .card-title { margin-top: 2px; }
+.fg-link { color: var(--ask); }
+.vn.fg { background: var(--ask); }
+.wrap-tabs { flex-wrap: wrap; }
+.say, .ask { border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; font-size: 1.05rem; line-height: 1.45; }
+.say { background: var(--accent-bg); border-left: 4px solid var(--accent); }
+.ask { background: var(--ask-bg); border-left: 4px solid var(--ask); }
+.say .lbl, .ask .lbl, .they-say .lbl, .fact .lbl { display: block; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.7px; font-weight: 700; margin-bottom: 2px; }
+.say .lbl { color: var(--accent); } .ask .lbl { color: var(--ask); }
+.they-say { margin: -6px 0 10px; font-weight: 600; } .they-say .lbl { display: inline; color: var(--muted); margin-right: 4px; }
+.lead { font-size: 1.02rem; }
+.facts .fact { padding: 6px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 96px 1fr; gap: 8px; font-size: 0.95rem; }
+.facts .fact:last-child { border-bottom: 0; } .fact .lbl { color: var(--muted); margin-top: 3px; }
+.fg-sec h3 { margin: 0 0 6px; font-size: 1.02rem; }
+.fg-sec p { margin: 0 0 0.7em; } .fg-sec ul, .fg-sec ol { margin: 0 0 0.7em; padding-left: 1.3em; }
+.vref { border: 0; background: none; color: var(--ask); padding: 0; font: inherit; cursor: pointer; border-bottom: 1px dotted var(--ask); }
+.chips .vref { background: var(--ask-bg); border: 0; border-radius: 999px; padding: 3px 10px; font-size: 0.85rem; }
+.vref.missing { color: var(--muted); border-bottom-color: var(--muted); }
+.verse-text { font-family: Georgia, "Times New Roman", serif; font-size: 1.12rem; line-height: 1.55; margin: 0 0 4px; }

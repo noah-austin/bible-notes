@@ -9,3 +9,7 @@
 - No emojis or decorative symbols anywhere. Visual style matches his Evangelism site: cream background,
   navy top bar, gold accents.
 - Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).
+- Field Guide connection (`fieldguide.js`): Darash reads the Evangelism repo's data files from raw.githubusercontent.com
+  every 30 minutes and files Answers, Convictions, gospel paths and Reasons to Believe under the verses they cite.
+  It is read-only; edit content in the Evangelism repo. Set `FIELD_GUIDE_URL` on Railway to the Field Guide's live
+  address so "Open there" links work.

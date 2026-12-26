@@ -130,9 +130,10 @@
         <h2 style="margin:0">${esc(data.label)}</h2>
         <div class="row">${readLink}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></div></div>`;
     } else if (data.kind === "recent") head = `<h2>Recent notes</h2>`;
-    else head = `<h2>${data.notes.length} result${data.notes.length === 1 ? "" : "s"}</h2>`;
+    else head = `<h2>${data.notes.length} note${data.notes.length === 1 ? "" : "s"}</h2>`;
+    const fgHtml = fgList(data.fieldGuide, "From your Field Guide");
     $r.innerHTML = head + (data.notes.length ? data.notes.map((n) => card(n, data.kind === "text" ? q : "")).join("")
-      : `<div class="empty">${data.kind === "recent" && !source && !tag ? 'No notes yet. Tap <b>New note</b> to write your first one.' : "Nothing found."}</div>`);
+      : `<div class="empty">${data.kind === "recent" && !source && !tag ? 'No notes yet. Tap <b>New note</b> to write your first one.' : fgHtml ? "No notes yet." : "Nothing found."}</div>`) + fgHtml;
   }
 
   async function viewNote(id) {
@@ -151,7 +152,9 @@
         ${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}?tab=notes">Chapter notes</a><a class="btn" target="_blank" rel="noopener" href="${gateway(refLabel(first))}">Read (NASB 1995)</a>` : ""}
         <button class="btn danger" id="del">Delete</button>
       </div>
-      <p class="muted small">Created ${esc(date(n.created_at))}</p>`;
+      <p class="muted small">Created ${esc(date(n.created_at))}</p><div id="fgrel"></div>`;
+    if (first) api(`/fg/passage/${first.book}/${first.ch}${first.vs ? `?v=${first.vs}${first.ve ? "&ve=" + first.ve : ""}` : ""}`)
+      .then((f) => { const el = document.getElementById("fgrel"); if (el) el.innerHTML = fgList(f.pages, `In your Field Guide: ${refLabel(first)}`); }).catch(() => {});
     document.getElementById("del").onclick = async () => {
       if (!confirm("Delete this note? This cannot be undone.")) return;
       await api("/notes/" + n.id, { method: "DELETE" });
@@ -264,11 +267,13 @@
     setNav("books");
     const tab = params.get("tab") || "study";
     const focus = +params.get("v") || 0;
-    const [d, lang, counts] = await Promise.all([
+    const [d, lang, counts, fgp] = await Promise.all([
       api(`/chapter/${book}/${ch}`),
       tab === "study" ? api(`/lang/${book}/${ch}`) : null,
       tab === "study" ? api(`/verse-counts/${book}/${ch}`) : null,
+      api(`/fg/passage/${book}/${ch}`).catch(() => ({ pages: [], counts: {} })),
     ]);
+    const fgCounts = fgp.counts || {};
     const label = `${d.name} ${ch}`;
     const prev = ch > 1 ? `#/read/${book}/${ch - 1}?tab=${tab}` : book > 1 ? `#/read/${book - 1}/${Refs.chapters(book - 1)}?tab=${tab}` : "";
     const next = ch < d.chapters ? `#/read/${book}/${ch + 1}?tab=${tab}` : book < 66 ? `#/read/${book + 1}/1?tab=${tab}` : "";
@@ -280,24 +285,25 @@
         if (g !== group) { body += `<div class="verse-group">${esc(g)}</div>`; group = g; }
         body += card(n, "");
       }
-      body = body || `<div class="empty">No notes on ${esc(label)} yet.</div>`;
+      body = (body || `<div class="empty">No notes on ${esc(label)} yet.</div>`) + fgList(fgp.pages);
     } else {
       CH = lang;
       const rtl = lang.lang === "hebrew";
       if (counts[0]) body += `<a class="chap-notes" href="#/read/${book}/${ch}?tab=notes">${counts[0]} note${counts[0] === 1 ? "" : "s"} on the whole chapter</a>`;
+      if (fgp.pages.length) body += `<a class="chap-notes fg-link" href="#/read/${book}/${ch}?tab=notes">${fgp.pages.length} Field Guide page${fgp.pages.length === 1 ? "" : "s"} cite this chapter</a>`;
       body += lang.verses.map((vv) => {
-        const n = counts[vv.v] || 0;
+        const n = counts[vv.v] || 0, f = fgCounts[vv.v] || 0;
         const words = vv.words.map((w, i) => `<button class="wd" data-v="${vv.v}" data-i="${i}"><span class="og ${rtl ? "he" : "gr"}">${esc(rtl ? heb(w.w) : w.w)}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("");
         return `<div class="verse ${vv.v === focus ? "focus" : ""}" id="v${vv.v}">
-          <button class="vnum" data-v="${vv.v}">${vv.v === 0 ? "Title" : vv.v}${n ? `<span class="vn">${n}</span>` : ""}</button>
+          <button class="vnum" data-v="${vv.v}">${vv.v === 0 ? "Title" : vv.v}${n ? `<span class="vn" title="Your notes">${n}</span>` : ""}${f ? `<span class="vn fg" title="Field Guide pages">${f}</span>` : ""}</button>
           <div class="words ${rtl ? "rtl" : ""}" ${rtl ? 'dir="rtl"' : ""}>${words}</div></div>`;
       }).join("");
-      body += `<p class="muted small attr">${rtl ? "Hebrew: Leningrad Codex" : "Greek: NA27/28 text"}, word by word with English glosses. Data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Tap a word for its meaning; tap a verse number for notes.</p>`;
+      body += `<p class="muted small attr">${rtl ? "Hebrew: Leningrad Codex" : "Greek: NA27/28 text"}, word by word with English glosses. Data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Tap a word for its meaning; tap a verse number for your notes (gold count) and Field Guide pages (teal count).</p>`;
     }
     $app.innerHTML = `
       <div class="row" style="justify-content:space-between"><h1>${esc(label)}</h1>
         <div class="row"><a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note</a></div></div>
-      <div class="tabs"><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}">${book <= 39 ? "Hebrew" : "Greek"} study</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length})</a></div>
+      <div class="tabs"><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}">${book <= 39 ? "Hebrew" : "Greek"} study</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length})${fgp.pages.length ? ` and Field Guide (${fgp.pages.length})` : ""}</a></div>
       <div class="pager">${prev ? `<a class="btn" href="${prev}">Previous</a>` : "<span></span>"}<a class="btn" href="#/book/${book}">${esc(d.name)}</a>${next ? `<a class="btn" href="${next}">Next</a>` : "<span></span>"}</div>
       ${body}
       <div class="sheet" id="sheet" hidden></div>`;
@@ -342,8 +348,8 @@
     const $s = sheet(`<h2 style="margin-top:0">${esc(label)}</h2><div id="vnotes" class="muted small">Loading...</div>
       <div class="row" style="margin-top:10px"><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note on ${esc(label)}</a>
       <a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a></div>`);
-    const data = await api("/notes?" + qs({ q: label }));
-    $s.querySelector("#vnotes").outerHTML = data.notes.length ? `<div>${data.notes.map((n) => card(n, "")).join("")}</div>` : `<p class="muted">No notes on this verse yet.</p>`;
+    const [data, fgv] = await Promise.all([api("/notes?" + qs({ q: label })), api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`).catch(() => ({ pages: [] }))]);
+    $s.querySelector("#vnotes").outerHTML = (data.notes.length ? `<div>${data.notes.map((n) => card(n, "")).join("")}</div>` : `<p class="muted">No notes on this verse yet.</p>`) + fgList(fgv.pages);
   }
 
   async function viewWord(strong) {
@@ -363,6 +369,138 @@
       <p class="muted small attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
   }
 
+  // ---- Field Guide (read-only; edited in the Evangelism repo) ----
+  const FG_SECTION_LABEL = { objections: "Answer", convictions: "My Conviction", paths: "The Gospel", evidence: "Reason to Believe" };
+  let FG_SITE = "";
+
+  function fgInline(s, verses) {
+    let out = esc(s);
+    out = out.replace(/\[\[([^\]]+)\]\]/g, (m, ref) => {
+      const r = ref.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+      return `<button class="vref${verses && verses[r] ? "" : " missing"}" data-ref="${esc(r)}">${esc(r)}</button>`;
+    });
+    out = out.replace(/\{\{([^|}]+)\|([^}]+)\}\}/g, (m, label, href) => {
+      const [sec, id] = href.trim().split("/");
+      if (FG_SECTION_LABEL[sec] && id) return `<a href="#/fg/${sec}/${id}">${label}</a>`;
+      return FG_SITE ? `<a target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${esc(href.trim())}">${label}</a>` : label;
+    });
+    out = out.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*]+?)\*/g, "$1<i>$2</i>");
+    return out;
+  }
+  function fgMd(text, verses) {
+    if (!text) return "";
+    return String(text).trim().split(/\n\s*\n/).map((block) => {
+      const groups = [];
+      for (const line of block.split("\n").map((l) => l.trim()).filter(Boolean)) {
+        const type = /^- /.test(line) ? "ul" : /^\d+\. /.test(line) ? "ol" : "p";
+        const last = groups[groups.length - 1];
+        if (last && last.type === type) last.lines.push(line); else groups.push({ type, lines: [line] });
+      }
+      return groups.map((g) => g.type === "p" ? `<p>${g.lines.map((l) => fgInline(l, verses)).join("<br>")}</p>`
+        : `<${g.type}>${g.lines.map((l) => `<li>${fgInline(l.replace(/^(- |\d+\. )/, ""), verses)}</li>`).join("")}</${g.type}>`).join("");
+    }).join("");
+  }
+  const fgTitle = (p) => (p.section === "objections" ? `“${p.title}”` : p.title);
+  function fgRow(p, extra) {
+    return `<a class="card fg-row" href="#/fg/${p.section}/${p.id}">
+      <div class="card-meta fg-kind">${esc(FG_SECTION_LABEL[p.section] || "")}${p.category ? "  |  " + esc(p.category) : ""}</div>
+      <div class="card-title">${esc(fgTitle(p))}</div>${extra || ""}</a>`;
+  }
+  function fgList(pages, heading) {
+    if (!pages || !pages.length) return "";
+    return `<h2 class="fg-head">${esc(heading || "In your Field Guide")}</h2>${pages.map((p) => fgRow(p, p.refs && p.refs.length ? `<div class="card-meta">Cites ${esc(p.refs.slice(0, 4).join(", "))}${p.refs.length > 4 ? " ..." : ""}</div>` : "")).join("")}`;
+  }
+  function sayAsk(say, ask) {
+    const list = (x) => (Array.isArray(x) ? x : x ? [x] : []);
+    return list(say).map((s) => `<div class="say"><span class="lbl">Say</span>${fgInline(s)}</div>`).join("")
+      + list(ask).map((s) => `<div class="ask"><span class="lbl">Ask</span>${fgInline(s)}</div>`).join("");
+  }
+  // Tap a verse inside a Field Guide page: its NASB 1995 text and a jump into Darash.
+  function bindVerseButtons(verses) {
+    $app.querySelectorAll(".vref").forEach((b) => (b.onclick = () => {
+      const ref = b.dataset.ref, v = verses[ref], r = Refs.extract(ref)[0];
+      sheet(`<h2 style="margin-top:0">${esc(ref)}</h2>
+        ${v ? `<p class="verse-text">${esc(v.text)}</p><p class="muted small">NASB 1995</p>` : `<p class="muted">Verse text not in the Field Guide.</p>`}
+        <div class="row">${r ? `<a class="btn primary" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Study in Darash</a>` : ""}
+        <a class="btn" href="#/search?${qs({ q: ref })}">My notes on it</a></div>`);
+    }));
+  }
+
+  async function viewFG(params) {
+    setNav("fg");
+    const d = await api("/fg");
+    FG_SITE = d.site || "";
+    if (!d.sections.length) { $app.innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
+    const tab = params.get("s") || "objections";
+    const sec = d.sections.find((s) => s.id === tab) || d.sections[0];
+    let body = "";
+    const cats = sec.categories.length ? sec.categories : [""];
+    for (const c of cats) {
+      const items = sec.items.filter((i) => !c || i.category === c);
+      if (!items.length) continue;
+      if (c) body += `<div class="verse-group">${esc(c)}</div>`;
+      body += items.map((i) => `<a class="card fg-row" href="#/fg/${sec.id}/${i.id}"><div class="card-title">${esc(sec.id === "objections" ? `“${i.title}”` : i.title)}</div>${i.summary ? `<div class="card-snip">${fgInline(i.summary.replace(/\[\[|\]\]/g, ""))}</div>` : ""}</a>`).join("");
+    }
+    $app.innerHTML = `<div class="row" style="justify-content:space-between"><h1>Field Guide</h1>${FG_SITE ? `<a class="btn" target="_blank" rel="noopener" href="${esc(FG_SITE)}">Open the Field Guide</a>` : ""}</div>
+      <p class="muted small">Your evangelism guide, read-only here. Edit it in the Field Guide; changes show up within half an hour.</p>
+      <div class="tabs wrap-tabs">${d.sections.map((s) => `<a class="tab ${s.id === sec.id ? "on" : ""}" href="#/fg?s=${s.id}">${esc(s.title)} (${s.items.length})</a>`).join("")}</div>
+      ${body}`;
+  }
+
+  async function viewFGPage(secId, id, params) {
+    setNav("fg");
+    const p = await api(`/fg/page/${secId}/${id}`);
+    FG_SITE = p.site || "";
+    const it = p.item, V = p.verses;
+    const view = params.get("view") || "talk";
+    let html = "";
+    const chips = (refs) => (refs && refs.length ? `<div class="chips">${refs.map((r) => `<button class="vref${V[r] ? "" : " missing"}" data-ref="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : "");
+    const secs = (parts) => (parts || []).map((x, i) => `<section class="card fg-sec">${x.heading ? `<h3>${p.item.numbered ? i + 1 + ". " : ""}${esc(x.heading)}</h3>` : ""}${sayAsk(x.say, x.ask)}${fgMd(x.body, V)}${chips((x.verses || []).filter((r) => !(x.body || "").includes(`[[${r}]]`)))}</section>`).join("");
+    if (secId === "objections") {
+      const toggle = it.talk || it.deep ? `<div class="tabs"><a class="tab ${view === "talk" ? "on" : ""}" href="#/fg/${secId}/${id}">Talk</a><a class="tab ${view === "study" ? "on" : ""}" href="#/fg/${secId}/${id}?view=study">Study</a></div>` : "";
+      html += `<div class="card-meta fg-kind">Answer  |  ${esc(it.category || "")}</div>
+        <h1>${esc(it.topic || it.title)}</h1>${it.topic ? `<p class="they-say"><span class="lbl">They say</span> “${esc(it.title)}”</p>` : ""}${toggle}`;
+      if (view === "talk") {
+        html += sayAsk(it.oneLiner, it.askBack);
+        if (it.tip) html += `<p class="muted small"><b>Before you answer:</b> ${fgInline(it.tip)}</p>`;
+        html += `<section class="card fg-sec"><h3>30-second answer</h3>${fgMd(it.short, V)}</section>`;
+        if (it.talk) html += `<section class="card fg-sec">${fgMd(it.talk, V)}</section>`;
+      } else {
+        if (it.lead) html += `<p class="lead">${fgInline(it.lead, V)}</p>`;
+        const facts = [];
+        if (it.alsoAsked && it.alsoAsked.length) facts.push(["Also asked", it.alsoAsked.map((a) => `“${esc(a)}”`).join("<br>")]);
+        if (it.inBrief) facts.push(["In brief", fgInline(it.inBrief, V)]);
+        if (facts.length) html += `<div class="card facts">${facts.map(([l, t]) => `<div class="fact"><span class="lbl">${l}</span><div>${t}</div></div>`).join("")}</div>`;
+        html += `<section class="card fg-sec">${fgMd(it.deep || it.short, V)}</section>`;
+        if (it.otherViews && it.otherViews.length) html += `<section class="card fg-sec"><h3>Other views</h3>${it.otherViews.map((o) => `<p><b>${esc(o.name)}:</b> ${fgInline(o.text, V)}</p>`).join("")}</section>`;
+      }
+    } else if (secId === "convictions") {
+      html += `<div class="card-meta fg-kind">My Conviction  |  ${esc(it.category || "")}</div><h1>${esc(it.title)}</h1>
+        ${it.summary ? `<p class="lead">${fgInline(it.summary, V)}</p>` : ""}${secs(it.parts)}`;
+    } else if (secId === "paths") {
+      html += `<div class="card-meta fg-kind">The Gospel</div><h1>${esc(it.title)}</h1>
+        ${it.summary ? `<div class="lead">${fgMd(it.summary, V)}</div>` : ""}${secs((it.parts || []).filter((x) => !x.detour))}`;
+      const side = (it.parts || []).filter((x) => x.detour);
+      if (side.length) html += `<h2>Side steps</h2>${side.map((x) => `<section class="card fg-sec"><h3>${esc(x.heading)}</h3>${sayAsk(x.say, x.ask)}${fgMd(x.body, V)}</section>`).join("")}`;
+    } else if (secId === "evidence") {
+      html += `<div class="card-meta fg-kind">Reason to Believe</div><h1>${esc(it.title)}</h1>
+        ${it.lead ? `<p class="lead">${fgInline(it.lead, V)}</p>` : ""}
+        ${(it.facts || []).length ? `<div class="card facts">${it.facts.map((f) => `<div class="fact"><span class="lbl">${esc(f.label)}</span><div>${fgInline(f.text, V)}</div></div>`).join("")}</div>` : ""}
+        ${secs(it.parts)}${it.tips ? `<section class="card fg-sec"><h3>In conversation</h3>${fgMd(it.tips, V)}</section>` : ""}`;
+    }
+    if (it.verses && it.verses.length) html += `<h2>Key verses</h2>${chips(it.verses)}`;
+    if (it.related && it.related.length) {
+      html += `<h2>Related</h2><div class="chips">${it.related.map((r) => {
+        const [s, rid] = r.split("/");
+        return FG_SECTION_LABEL[s] ? `<a class="chip" href="#/fg/${s}/${rid}">${esc(rid.replace(/-/g, " "))}</a>` : FG_SITE ? `<a class="chip" target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${esc(r)}">${esc(rid.replace(/-/g, " "))}</a>` : "";
+      }).join("")}</div>`;
+    }
+    html += `<p class="muted small attr">${it.sources && it.sources.length ? "Sources: " + esc(it.sources.join(", ")) + ". " : ""}From your Field Guide.${FG_SITE ? ` <a target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${secId}/${id}">Open there</a>` : ""}</p>
+      <div class="sheet" id="sheet" hidden></div>`;
+    $app.innerHTML = html;
+    bindVerseButtons(V);
+  }
+
   // ---- router ----
   async function route() {
     const h = location.hash.replace(/^#/, "") || "/";
@@ -379,6 +517,8 @@
       if (parts[0] === "book") return await viewBook(+parts[1]);
       if (parts[0] === "read") return await viewChapter(+parts[1], +parts[2], params);
       if (parts[0] === "word") return await viewWord(String(parts[1]).toUpperCase());
+      if (parts[0] === "fg" && parts[1]) return await viewFGPage(parts[1], parts[2], params);
+      if (parts[0] === "fg") return await viewFG(params);
       $app.innerHTML = `<div class="empty">Page not found. <a href="#/">Home</a></div>`;
     } catch (e) {
       if (e.message !== "signed out") $app.innerHTML = `<div class="empty">${esc(e.message)}. <a href="#/">Home</a></div>`;

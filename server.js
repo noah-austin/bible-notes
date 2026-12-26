@@ -4,6 +4,7 @@ const path = require("path");
 const express = require("express");
 const db = require("./db");
 const lang = require("./lang");
+const fg = require("./fieldguide");
 const Refs = require("./public/refs.js");
 
 const PORT = process.env.PORT || 3000;
@@ -73,7 +74,15 @@ app.get("/api/meta", wrap(async (req, res) => {
   res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts() });
 }));
 app.get("/api/notes", wrap(async (req, res) => {
-  if (req.query.q && String(req.query.q).trim()) return res.json(await db.search(req.query.q, opts(req.query)));
+  if (req.query.q && String(req.query.q).trim()) {
+    const out = await db.search(req.query.q, opts(req.query));
+    if (!req.query.source && !req.query.tag) {
+      out.fieldGuide = out.kind === "ref"
+        ? (out.ref.ch ? fg.forPassage(out.ref.book, out.ref.ch, out.ref.ch2 ? null : out.ref.vs, out.ref.ve) : [])
+        : fg.search(req.query.q);
+    }
+    return res.json(out);
+  }
   res.json({ kind: "recent", notes: await db.list(opts(req.query)) });
 }));
 app.get("/api/notes/:id", wrap(async (req, res) => {
@@ -110,6 +119,19 @@ app.get("/api/book/:book", wrap(async (req, res) => {
   res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await db.counts(book) });
 }));
 // ---- Original languages ----
+// ---- Field Guide (read-only, from the Evangelism repo) ----
+app.get("/api/fg", (req, res) => res.json(fg.list()));
+app.get("/api/fg/page/:section/:id", (req, res) => {
+  const p = fg.page(req.params.section, req.params.id);
+  p ? res.json(p) : res.status(404).json({ error: "Not in the Field Guide." });
+});
+app.get("/api/fg/passage/:book/:ch", (req, res) => {
+  const b = +req.params.book, c = +req.params.ch;
+  const vs = req.query.v ? +req.query.v : null, ve = req.query.ve ? +req.query.ve : null;
+  res.json({ pages: fg.forPassage(b, c, vs, ve), counts: vs ? undefined : fg.verseCounts(b, c) });
+});
+app.post("/api/fg/refresh", wrap(async (req, res) => { await fg.load(); res.json(fg.status()); }));
+
 app.get("/api/lang/:book/:ch", (req, res) => {
   const b = +req.params.book, c = +req.params.ch;
   if (!(b >= 1 && b <= 66)) return res.status(404).json({ error: "No such book." });
@@ -147,6 +169,7 @@ app.get("/api/export.md", wrap(async (req, res) => {
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0, index: "index.html" }));
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
+fg.start();
 db.migrate()
   .then(() => app.listen(PORT, () => console.log(`Darash listening on ${PORT}`)))
   .catch((e) => { console.error("Database setup failed:", e); process.exit(1); });
