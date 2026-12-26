@@ -131,7 +131,13 @@
         <div class="row">${readLink}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></div></div>`;
     } else if (data.kind === "recent") head = `<h2>Recent notes</h2>`;
     else head = `<h2>${data.notes.length} note${data.notes.length === 1 ? "" : "s"}</h2>`;
-    const fgHtml = fgList(data.fieldGuide, "From your Field Guide");
+    const comHits = (data.commentary || []).map((c) => {
+      const ref = `${Refs.name(c.book)} ${c.chapter}${c.vs ? ":" + c.vs + (c.ve && c.ve !== c.vs ? "-" + c.ve : "") : ""}`;
+      const snip = esc(c.snippet || "").replace(/&lt;&lt;/g, "<mark>").replace(/&gt;&gt;/g, "</mark>");
+      return `<a class="card" href="#/read/${c.book}/${c.chapter}?tab=commentary&c=${encodeURIComponent(c.slug)}${c.vs ? "&v=" + c.vs : ""}">
+        <div class="card-meta com-range">${esc(c.short || c.title)}</div><div class="card-title">${esc(ref)}</div><div class="card-snip">${snip}</div></a>`;
+    }).join("");
+    const fgHtml = fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2 class="com-head">In your commentaries</h2>${comHits}` : "");
     $r.innerHTML = head + (data.notes.length ? data.notes.map((n) => card(n, data.kind === "text" ? q : "")).join("")
       : `<div class="empty">${data.kind === "recent" && !source && !tag ? 'No notes yet. Tap <b>New note</b> to write your first one.' : fgHtml ? "No notes yet." : "Nothing found."}</div>`) + fgHtml;
   }
@@ -233,7 +239,7 @@
       const c = m.counts[i + 1] || 0;
       return `<a class="tile ${c ? "has" : ""}" href="#/book/${i + 1}"><span>${esc(b[0])}</span>${c ? `<span class="n">${c}</span>` : ""}</a>`;
     };
-    $app.innerHTML = `<h1>Books</h1>
+    $app.innerHTML = `<div class="row" style="justify-content:space-between"><h1>Books</h1><a class="btn" href="#/library">Commentary library</a></div>
       <div class="testament">Old Testament</div><div class="grid">${m.books.slice(0, 39).map(tile).join("")}</div>
       <div class="testament">New Testament</div><div class="grid">${m.books.slice(39).map((b, i) => tile(b, i + 39)).join("")}</div>`;
   }
@@ -267,18 +273,29 @@
     setNav("books");
     const tab = params.get("tab") || "study";
     const focus = +params.get("v") || 0;
-    const [d, lang, counts, fgp] = await Promise.all([
+    const [d, lang, counts, fgp, com] = await Promise.all([
       api(`/chapter/${book}/${ch}`),
       tab === "study" ? api(`/lang/${book}/${ch}`) : null,
       tab === "study" ? api(`/verse-counts/${book}/${ch}`) : null,
       api(`/fg/passage/${book}/${ch}`).catch(() => ({ pages: [], counts: {} })),
+      tab === "commentary" ? api(`/commentary/${book}/${ch}`) : null,
     ]);
     const fgCounts = fgp.counts || {};
     const label = `${d.name} ${ch}`;
     const prev = ch > 1 ? `#/read/${book}/${ch - 1}?tab=${tab}` : book > 1 ? `#/read/${book - 1}/${Refs.chapters(book - 1)}?tab=${tab}` : "";
     const next = ch < d.chapters ? `#/read/${book}/${ch + 1}?tab=${tab}` : book < 66 ? `#/read/${book + 1}/1?tab=${tab}` : "";
     let body = "";
-    if (tab === "notes") {
+    if (tab === "commentary") {
+      const list = com.commentaries;
+      if (!list.length) body = `<div class="empty">No commentary on ${esc(label)} yet. <a href="#/library">Open the library</a> to import some.</div>`;
+      else {
+        const pick = params.get("c") || "";
+        const shown = pick ? list.filter((c) => c.slug === pick) : list;
+        body = `<div class="chips"><a class="chip ${pick ? "" : "on"}" href="#/read/${book}/${ch}?tab=commentary">All</a>${list.map((c) => `<a class="chip ${c.slug === pick ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary&c=${c.slug}">${esc(c.short || c.title)}</a>`).join("")}</div>`
+          + comGroups(shown, { openAll: !!pick || list.length === 1, openFirst: true })
+          + `<p class="muted small attr"><a href="#/library">Commentary library</a></p>`;
+      }
+    } else if (tab === "notes") {
       let group;
       for (const n of d.notes) {
         const g = n.first_verse == null ? "Whole chapter" : "From verse " + n.first_verse;
@@ -303,10 +320,14 @@
     $app.innerHTML = `
       <div class="row" style="justify-content:space-between"><h1>${esc(label)}</h1>
         <div class="row"><a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note</a></div></div>
-      <div class="tabs"><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}">${book <= 39 ? "Hebrew" : "Greek"} study</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length})${fgp.pages.length ? ` and Field Guide (${fgp.pages.length})` : ""}</a></div>
+      <div class="tabs"><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}">${book <= 39 ? "Hebrew" : "Greek"}</a><a class="tab ${tab === "commentary" ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary">Commentary</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length + fgp.pages.length})</a></div>
       <div class="pager">${prev ? `<a class="btn" href="${prev}">Previous</a>` : "<span></span>"}<a class="btn" href="#/book/${book}">${esc(d.name)}</a>${next ? `<a class="btn" href="${next}">Next</a>` : "<span></span>"}</div>
       ${body}
       <div class="sheet" id="sheet" hidden></div>`;
+    if (tab === "commentary") {
+      bindMore($app);
+      if (focus) { const el = [...$app.querySelectorAll(".com[open] .com-entry[data-vs]")].find((x) => +x.dataset.vs <= focus && +x.dataset.ve >= focus); if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 50); }
+    }
     if (tab !== "study") return;
     if (focus) { const el = document.getElementById("v" + focus); if (el) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }
     $app.querySelectorAll(".wd").forEach((b) => (b.onclick = () => openWord(book, ch, +b.dataset.v, +b.dataset.i)));
@@ -348,8 +369,17 @@
     const $s = sheet(`<h2 style="margin-top:0">${esc(label)}</h2><div id="vnotes" class="muted small">Loading...</div>
       <div class="row" style="margin-top:10px"><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note on ${esc(label)}</a>
       <a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a></div>`);
-    const [data, fgv] = await Promise.all([api("/notes?" + qs({ q: label })), api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`).catch(() => ({ pages: [] }))]);
-    $s.querySelector("#vnotes").outerHTML = (data.notes.length ? `<div>${data.notes.map((n) => card(n, "")).join("")}</div>` : `<p class="muted">No notes on this verse yet.</p>`) + fgList(fgv.pages);
+    const [data, fgv, cv] = await Promise.all([
+      api("/notes?" + qs({ q: label })),
+      api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`).catch(() => ({ pages: [] })),
+      v ? api(`/commentary/${book}/${ch}?v=${v}`).catch(() => ({ commentaries: [] })) : { commentaries: [] },
+    ]);
+    // In the verse sheet, show only entries on this verse (not chapter introductions).
+    const cvList = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
+    $s.querySelector("#vnotes").outerHTML = (data.notes.length ? `<div>${data.notes.map((n) => card(n, "")).join("")}</div>` : `<p class="muted">No notes on this verse yet.</p>`)
+      + fgList(fgv.pages)
+      + (cvList.length ? `<h2 class="com-head">Commentary</h2>${comGroups(cvList)}` : "");
+    bindMore($s);
   }
 
   async function viewWord(strong) {
@@ -367,6 +397,63 @@
       <div class="card lexdef">${lexHtml(e.definition)}</div>
       <h2>Used in ${e.uses} verse${e.uses === 1 ? "" : "s"}</h2>${html}
       <p class="muted small attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
+  }
+
+  // ---- Commentary library ----
+  function comText(t) {
+    const linkRef = (s) => Refs.linkify(s, (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`);
+    return String(t || "").split(/\n\s*\n|\n(?=[IVX]+\.\s|\d+\.\s)/).map((p) => p.trim()).filter(Boolean)
+      .map((p) => `<p>${linkRef(esc(p)).replace(/\n/g, "<br>")}</p>`).join("");
+  }
+  const comRange = (e) => (e.vs == null ? "" : e.ve && e.ve !== e.vs ? `${e.chapter}:${e.vs}-${e.ve}` : `${e.chapter}:${e.vs}`);
+  // Long entries are trimmed to a preview; tap to read the rest.
+  function comEntry(e, open) {
+    const label = e.heading || (e.vs == null ? "On the chapter" : "Verse" + (e.ve && e.ve !== e.vs ? "s " : " ") + comRange(e));
+    const long = e.body.length > 900;
+    return `<div class="com-entry" ${e.vs != null ? `data-vs="${e.vs}" data-ve="${e.ve || e.vs}"` : ""}>
+      <div class="com-range">${esc(label)}</div>
+      <div class="com-body ${long && !open ? "clip" : ""}">${comText(e.body)}</div>
+      ${long && !open ? `<button class="linkish more">Read all</button>` : ""}</div>`;
+  }
+  function bindMore(root) {
+    root.querySelectorAll(".more").forEach((b) => (b.onclick = () => { b.previousElementSibling.classList.remove("clip"); b.remove(); }));
+  }
+  function comGroups(list, opts = {}) {
+    if (!list.length) return "";
+    return list.map((c, i) => `<details class="card com" ${opts.openAll || (opts.openFirst && i === 0) ? "open" : ""}>
+      <summary><span class="com-title">${esc(c.short || c.title)}</span><span class="muted small">${c.entries.length} entr${c.entries.length === 1 ? "y" : "ies"}</span></summary>
+      ${c.entries.map((e) => comEntry(e)).join("")}</details>`).join("");
+  }
+
+  async function viewLibrary() {
+    setNav("");
+    const d = await api("/library");
+    const have = Object.fromEntries(d.commentaries.map((c) => [c.slug, c]));
+    const job = d.job;
+    const running = job && !job.finishedAt;
+    const jobHtml = job ? `<div class="card ${job.error ? "warn" : ""}"><b>${running ? "Importing" : job.error ? "Import stopped" : "Imported"} ${esc(job.title)}</b>
+      <div class="small muted">${job.done} of ${job.books || "?"} books${job.book && running ? " (now " + esc(job.book) + ")" : ""}, ${job.chapters} chapters, ${job.entries} entries${job.error ? ". " + esc(job.error) : ""}</div></div>` : "";
+    const rows = d.catalog.map((c) => {
+      const h = have[c.slug];
+      return `<div class="card lib-row"><div class="card-title">${esc(c.title)}</div>
+        <div class="card-meta">${esc(c.author)}, ${esc(c.year)}  |  ${esc(c.tradition)}</div>
+        <div class="row" style="justify-content:space-between;margin-top:6px"><span class="small ${h && h.entries ? "" : "muted"}">${h && h.entries ? `In your library: ${h.books} books, ${h.entries.toLocaleString()} entries` : "Not imported yet"}</span>
+        <button class="btn ${h && h.entries ? "" : "primary"}" data-imp="${esc(c.slug)}" ${running ? "disabled" : ""}>${h && h.entries ? "Re-import" : "Import"}</button></div>
+        <div class="small muted">${esc(c.license)}</div></div>`;
+    }).join("");
+    const own = d.commentaries.filter((c) => !d.catalog.some((x) => x.slug === c.slug));
+    $app.innerHTML = `<h1>Commentary library</h1>
+      <p class="muted small">Commentaries show on each chapter's Commentary tab and when you tap a verse number. Importing a whole-Bible commentary takes a few minutes; you can keep using Darash meanwhile.</p>
+      ${jobHtml}<h2>Free commentaries</h2>${rows}
+      <h2>Your own</h2>${own.length ? own.map((c) => `<div class="card lib-row"><div class="card-title">${esc(c.title)}</div><div class="card-meta">${esc(c.author)}  |  ${c.books} books, ${c.entries} entries</div></div>`).join("")
+        : `<p class="muted small">Commentaries you own (MacArthur, Bible Knowledge Commentary and others) can be added from PDFs or photos. They stay private in your database.</p>`}
+      <p class="muted small attr">Free commentaries come from the Free Use Bible API (bible.helloao.org), which publishes public-domain and openly licensed works.</p>`;
+    $app.querySelectorAll("[data-imp]").forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      try { await api("/library/import/" + b.dataset.imp, { method: "POST" }); toast("Import started"); } catch (e) { toast(e.message); }
+      viewLibrary();
+    }));
+    if (running) setTimeout(() => { if (location.hash === "#/library") viewLibrary(); }, 4000);
   }
 
   // ---- Field Guide (read-only; edited in the Evangelism repo) ----
@@ -517,6 +604,7 @@
       if (parts[0] === "book") return await viewBook(+parts[1]);
       if (parts[0] === "read") return await viewChapter(+parts[1], +parts[2], params);
       if (parts[0] === "word") return await viewWord(String(parts[1]).toUpperCase());
+      if (parts[0] === "library") return await viewLibrary();
       if (parts[0] === "fg" && parts[1]) return await viewFGPage(parts[1], parts[2], params);
       if (parts[0] === "fg") return await viewFG(params);
       $app.innerHTML = `<div class="empty">Page not found. <a href="#/">Home</a></div>`;

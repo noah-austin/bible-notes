@@ -57,3 +57,25 @@ All routes need the session cookie or `Authorization: Bearer $API_TOKEN`.
 
 `node test/refs.test.js` (parser) and `BASE=... API_TOKEN=... node test/api.test.js` (against a running server
 with an empty database).
+
+## Commentary library
+
+Each chapter has a Commentary tab, and tapping a verse number shows commentary on that verse.
+Open **Books > Commentary library** to import free commentaries (Tyndale Open Study Notes, Matthew Henry,
+JFB, Barnes, Keil & Delitzsch, Gill, Clarke, Calvin). They come from the Free Use Bible API
+(bible.helloao.org) and import on the server in about a minute each.
+
+API (session cookie or `Authorization: Bearer $API_TOKEN`):
+
+- `GET /api/library`: loaded commentaries, the import catalog and the current import job
+- `POST /api/library/import/:slug`: start importing a catalog commentary
+- `GET /api/commentary/:book/:ch?v=&ve=`: commentary on a chapter or verse range
+- `PUT /api/commentaries/:slug` with `{title, author, short, tradition, year, license, sort}`: create or update one
+- `POST /api/commentaries/:slug/entries` with `{entries: [{book, chapter, vs, ve, heading, body}], replace}`
+- `DELETE /api/commentaries/:slug`
+
+## Field Guide
+
+Darash reads the Gospel Field Guide's content from the Evangelism repo every 30 minutes and shows Answers,
+Convictions, gospel paths and Reasons to Believe under the verses they cite (`fieldguide.js`, `/api/fg/...`).
+Set `FIELD_GUIDE_URL` to the Field Guide's address for "Open there" links.

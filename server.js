@@ -5,6 +5,7 @@ const express = require("express");
 const db = require("./db");
 const lang = require("./lang");
 const fg = require("./fieldguide");
+const importer = require("./commentary_import");
 const Refs = require("./public/refs.js");
 
 const PORT = process.env.PORT || 3000;
@@ -80,6 +81,7 @@ app.get("/api/notes", wrap(async (req, res) => {
       out.fieldGuide = out.kind === "ref"
         ? (out.ref.ch ? fg.forPassage(out.ref.book, out.ref.ch, out.ref.ch2 ? null : out.ref.vs, out.ref.ve) : [])
         : fg.search(req.query.q);
+      if (out.kind === "text") out.commentary = await db.searchCommentary(String(req.query.q).trim(), 15);
     }
     return res.json(out);
   }
@@ -119,6 +121,37 @@ app.get("/api/book/:book", wrap(async (req, res) => {
   res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await db.counts(book) });
 }));
 // ---- Original languages ----
+// ---- Commentary library ----
+app.get("/api/commentaries", wrap(async (req, res) => res.json(await db.commentaries())));
+app.get("/api/commentary/:book/:ch", wrap(async (req, res) => {
+  const b = +req.params.book, c = +req.params.ch;
+  const vs = req.query.v != null && req.query.v !== "" ? +req.query.v : null, ve = req.query.ve ? +req.query.ve : null;
+  res.json({ commentaries: await db.commentaryFor(b, c, vs, ve), counts: vs == null ? await db.commentaryCounts(b, c) : undefined });
+}));
+// Library: what is loaded and what can be imported from the Free Use Bible API.
+app.get("/api/library", wrap(async (req, res) => {
+  const have = await db.commentaries();
+  res.json({ commentaries: have, catalog: importer.CATALOG.map(({ source, sections, ...c }) => c), job: importer.status() });
+}));
+app.post("/api/library/import/:slug", (req, res) => {
+  const r = importer.start(req.params.slug);
+  r.error ? res.status(409).json(r) : res.status(202).json(r);
+});
+// Loading: create or update a commentary's details, then add entries in batches.
+app.put("/api/commentaries/:slug", wrap(async (req, res) => {
+  const m = { ...(req.body || {}), slug: String(req.params.slug).toLowerCase().replace(/[^a-z0-9-]/g, "") };
+  if (!m.slug || !m.title) return res.status(400).json({ error: "A commentary needs a slug and title." });
+  res.json(await db.upsertCommentary(m));
+}));
+app.post("/api/commentaries/:slug/entries", wrap(async (req, res) => {
+  const entries = Array.isArray(req.body && req.body.entries) ? req.body.entries.slice(0, 5000) : [];
+  const n = await db.addCommentaryEntries(req.params.slug, entries, !!(req.body && req.body.replace));
+  n == null ? res.status(404).json({ error: "No such commentary." }) : res.status(201).json({ added: n });
+}));
+app.delete("/api/commentaries/:slug", wrap(async (req, res) => {
+  (await db.deleteCommentary(req.params.slug)) ? res.json({ ok: true }) : res.status(404).json({ error: "Not found." });
+}));
+
 // ---- Field Guide (read-only, from the Evangelism repo) ----
 app.get("/api/fg", (req, res) => res.json(fg.list()));
 app.get("/api/fg/page/:section/:id", (req, res) => {

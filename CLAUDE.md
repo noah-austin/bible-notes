@@ -13,3 +13,8 @@
   every 30 minutes and files Answers, Convictions, gospel paths and Reasons to Believe under the verses they cite.
   It is read-only; edit content in the Evangelism repo. Set `FIELD_GUIDE_URL` on Railway to the Field Guide's live
   address so "Open there" links work.
+- Commentary library: tables `commentaries` and `commentary_entries` (book, chapter, vs, ve; vs NULL = chapter
+  introduction). Free commentaries are imported on the server from bible.helloao.org (`commentary_import.js`,
+  Library page, POST /api/library/import/:slug). Commentaries the user owns (MacArthur, BKC, etc.) are added through
+  PUT /api/commentaries/:slug and POST /api/commentaries/:slug/entries. Their text is copyrighted: it lives only in
+  the database, never in this repo.

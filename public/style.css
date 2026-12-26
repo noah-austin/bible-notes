@@ -154,3 +154,21 @@ a.card:hover { border-color: var(--ask); }
 .chips .vref { background: var(--ask-bg); border: 0; border-radius: 999px; padding: 3px 10px; font-size: 0.85rem; }
 .vref.missing { color: var(--muted); border-bottom-color: var(--muted); }
 .verse-text { font-family: Georgia, "Times New Roman", serif; font-size: 1.12rem; line-height: 1.55; margin: 0 0 4px; }
+
+/* Commentary */
+.com { padding: 0; overflow: hidden; }
+.com summary { list-style: none; cursor: pointer; padding: 12px 14px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.com summary::-webkit-details-marker { display: none; }
+.com summary::after { content: "+"; color: var(--muted); font-weight: 600; margin-left: auto; padding-left: 8px; }
+.com[open] summary::after { content: "\2212"; }
+.com[open] summary { border-bottom: 1px solid var(--line); }
+.com-title { font-weight: 700; }
+.com-entry { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.com-entry:last-child { border-bottom: 0; }
+.com-range { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.6px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+.com-body { font-family: Georgia, "Times New Roman", serif; font-size: 1rem; line-height: 1.55; }
+.com-body p { margin: 0 0 0.65em; }
+.com-body.clip { max-height: 15em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.linkish { background: none; border: 0; color: var(--ask); font: inherit; font-weight: 600; padding: 4px 0; cursor: pointer; }
+.com-head { color: var(--accent); }
+.card.warn { border-left: 4px solid #b4572e; }
