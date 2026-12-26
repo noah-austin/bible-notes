@@ -8,4 +8,4 @@
   with one note per passage. Put the main verses in `passage`, keep his wording, and set `source` and `tags`.
 - No emojis or decorative symbols anywhere. Visual style matches his Evangelism site: cream background,
   navy top bar, gold accents.
-- His Bible is the ESV, so "Read" links open Bible Gateway in ESV.
+- Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).

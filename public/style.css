@@ -105,3 +105,29 @@ a.card:hover { border-color: var(--ask); }
   background: var(--top); color: var(--top-text); padding: 8px 16px; border-radius: 999px; font-size: 0.9rem; z-index: 20;
 }
 @media (max-width: 480px) { .top-nav { gap: 10px; } .wrap { padding: 12px 12px 80px; } }
+
+/* Study view: original language, word by word */
+.tabs { display: flex; gap: 6px; margin: 4px 0 8px; }
+.tab { padding: 6px 14px; border-radius: 999px; background: var(--chip); color: var(--chip-text); text-decoration: none; font-size: 0.9rem; }
+.tab.on { background: var(--top); color: var(--top-text); }
+.chap-notes { display: block; margin: 6px 0 10px; color: var(--accent); font-weight: 600; text-decoration: none; }
+.verse { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.verse.focus { background: var(--accent-bg); border-radius: 8px; }
+.vnum { flex: 0 0 auto; min-width: 34px; border: 0; background: none; color: var(--accent); font-weight: 700; cursor: pointer; padding: 6px 2px; text-align: left; position: relative; }
+.vn { display: inline-block; margin-left: 3px; background: var(--accent); color: #fff; font-size: 0.65rem; border-radius: 999px; padding: 0 5px; vertical-align: top; }
+.words { display: flex; flex-wrap: wrap; gap: 4px 6px; flex: 1; }
+.wd { border: 0; background: none; padding: 3px 4px; border-radius: 6px; cursor: pointer; display: inline-flex; flex-direction: column; align-items: center; color: var(--text); }
+.wd:hover, .wd:focus { background: var(--ask-bg); outline: none; }
+.og { font-size: 1.15rem; line-height: 1.3; }
+.og.he, .he { font-family: "SBL Hebrew", "Ezra SIL", "Taamey Frank CLM", "Times New Roman", serif; font-size: 1.35rem; }
+.og.gr, .gr { font-family: "SBL Greek", "Gentium Plus", Georgia, "Times New Roman", serif; }
+.og.big { font-size: 1.8rem; }
+.gl { font-size: 0.72rem; color: var(--muted); max-width: 110px; text-align: center; line-height: 1.2; }
+.attr { margin-top: 14px; }
+.sheet { position: fixed; inset: 0; background: rgba(10, 16, 24, 0.45); z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
+.sheet[hidden] { display: none; }
+.sheet-card { background: var(--bg); width: 100%; max-width: 760px; max-height: 80vh; overflow: auto; border-radius: 16px 16px 0 0; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); position: relative; }
+.sheet-x { position: absolute; top: 10px; right: 12px; border: 0; background: var(--chip); color: var(--chip-text); border-radius: 999px; padding: 4px 12px; cursor: pointer; font-size: 0.85rem; }
+.lex-head { margin: 4px 0 4px; }
+.lexdef { font-size: 0.92rem; line-height: 1.5; }
+.lexdef p { margin: 0 0 0.5em; }

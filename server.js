@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const path = require("path");
 const express = require("express");
 const db = require("./db");
+const lang = require("./lang");
 const Refs = require("./public/refs.js");
 
 const PORT = process.env.PORT || 3000;
@@ -108,6 +109,19 @@ app.get("/api/book/:book", wrap(async (req, res) => {
   if (!(book >= 1 && book <= 66)) return res.status(404).json({ error: "No such book." });
   res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await db.counts(book) });
 }));
+// ---- Original languages ----
+app.get("/api/lang/:book/:ch", (req, res) => {
+  const b = +req.params.book, c = +req.params.ch;
+  if (!(b >= 1 && b <= 66)) return res.status(404).json({ error: "No such book." });
+  const d = lang.chapter(b, c);
+  d ? res.json(d) : res.status(404).json({ error: "No such chapter." });
+});
+app.get("/api/word/:strong", (req, res) => {
+  const d = lang.word(String(req.params.strong).toUpperCase());
+  d ? res.json(d) : res.status(404).json({ error: "Word not found." });
+});
+// Which verses of a chapter have notes (for the study view).
+app.get("/api/verse-counts/:book/:ch", wrap(async (req, res) => res.json(await db.verseCounts(+req.params.book, +req.params.ch))));
 app.post("/api/reindex", wrap(async (req, res) => res.json({ notes: await db.reindex() })));
 
 // ---- Export: everything, as JSON or Markdown ----

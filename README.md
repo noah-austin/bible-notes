@@ -11,7 +11,7 @@ Search a verse, chapter or passage and every note that touches it comes up.
 - **Verse search.** `Rom 8:28` finds notes on that verse, on ranges that include it, and on the whole chapter.
   `Romans 8` finds everything in the chapter; `Matthew 8-10` spans chapters; plain words do full-text search.
 - **Books and chapters.** Browse by book; each chapter page lists its notes in verse order with a link to
-  read the chapter (ESV) on Bible Gateway.
+  read the chapter (NASB 1995) on Bible Gateway.
 - **Formatting.** `- ` bullets, `# ` headings, `> ` quotes, `**bold**`, `*italic*`. References become links.
 - **Export.** `/api/export.json` and `/api/export.md` download everything.
 

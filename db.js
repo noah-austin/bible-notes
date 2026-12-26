@@ -208,6 +208,23 @@ async function counts(book) {
   return Object.fromEntries(rows.map((r) => [r.book, r.n]));
 }
 
+// Notes per verse in a chapter: { verse: count }, with "0" meaning notes on the whole chapter.
+async function verseCounts(book, ch) {
+  const { rows } = await pool.query(
+    `SELECT coalesce(vs, 0) AS vs, coalesce(ve, vs, 0) AS ve, note_id FROM note_refs WHERE book = $1 AND chapter = $2`, [book, ch]);
+  const out = {};
+  const seen = new Set();
+  for (const r of rows) {
+    for (let v = r.vs; v <= Math.min(r.ve, r.vs + 200); v++) {
+      const k = v + ":" + r.note_id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out[v] = (out[v] || 0) + 1;
+    }
+  }
+  return out;
+}
+
 async function tags() {
   const { rows } = await pool.query(
     "SELECT t AS tag, count(*)::int AS n FROM notes, unnest(tags) t GROUP BY t ORDER BY n DESC, t");
@@ -226,4 +243,4 @@ async function reindex() {
   return notes.length;
 }
 
-module.exports = { pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, tags, all, reindex };
+module.exports = { pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
