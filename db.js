@@ -194,18 +194,56 @@ async function byRef(ref, opts = {}) {
   return rows;
 }
 
-// A word query: full-text search, falling back to a plain substring match.
+// A word query: notes with all the words rank first, then notes with any of them, tags and substrings count too.
 async function byText(q, opts = {}) {
-  const params = [q];
+  const words = q.toLowerCase().match(/[a-z0-9']{3,}/g) || [];
+  const anyQ = words.map((w) => w.replace(/'/g, "")).filter(Boolean).join(" OR ") || q;
+  const params = [q, anyQ, words.length ? words : [q.toLowerCase()]];
   const where = filters(opts, params);
   const { rows } = await pool.query(
-    `SELECT ${NOTE_COLS}, ts_rank(n.search, websearch_to_tsquery('english', $1)) AS score
+    `SELECT ${NOTE_COLS},
+       (CASE WHEN n.search @@ websearch_to_tsquery('english', $1) THEN 1 ELSE 0 END)
+       + ts_rank(n.search, websearch_to_tsquery('english', $2))
+       + (SELECT count(*) FROM unnest(n.tags) t, unnest($3::text[]) w WHERE t ILIKE '%' || w || '%') * 0.5 AS score
      FROM notes n
-     WHERE (n.search @@ websearch_to_tsquery('english', $1)
-            OR n.title ILIKE '%' || $1 || '%' OR n.body ILIKE '%' || $1 || '%' OR $1 = ANY(n.tags))
+     WHERE (n.search @@ websearch_to_tsquery('english', $2)
+            OR n.title ILIKE '%' || $1 || '%' OR n.body ILIKE '%' || $1 || '%'
+            OR EXISTS (SELECT 1 FROM unnest(n.tags) t, unnest($3::text[]) w WHERE t ILIKE '%' || w || '%'))
      ${where.length ? "AND " + where.join(" AND ") : ""}
      ORDER BY score DESC, n.updated_at DESC LIMIT 200`, params);
   return rows;
+}
+
+// Every filed reference of the given notes (for key verses and connections).
+async function refsOf(ids) {
+  if (!ids.length) return [];
+  const { rows } = await pool.query("SELECT note_id, book, chapter AS ch, vs, ve, main FROM note_refs WHERE note_id = ANY($1)", [ids]);
+  return rows;
+}
+
+// Which notes are filed on which verses of a chapter.
+async function chapterRefs(book, ch) {
+  const { rows } = await pool.query(
+    "SELECT note_id, vs, ve, main FROM note_refs WHERE book = $1 AND chapter = $2", [book, ch]);
+  return rows;
+}
+
+// Notes connected to one note: on the same verses, or sharing a tag.
+async function connected(id) {
+  const n = await get(id);
+  if (!n) return null;
+  const { rows: sameVerses } = await pool.query(
+    `SELECT DISTINCT ON (n.id) ${NOTE_COLS}, r2.book, r2.chapter AS ch, r2.vs, r2.ve
+     FROM note_refs r1
+     JOIN note_refs r2 ON r2.book = r1.book AND r2.chapter = r1.chapter AND r2.note_id <> r1.note_id
+       AND (r1.vs IS NULL OR r2.vs IS NULL OR (r2.vs <= coalesce(r1.ve, r1.vs) AND coalesce(r2.ve, r2.vs) >= r1.vs))
+     JOIN notes n ON n.id = r2.note_id
+     WHERE r1.note_id = $1 AND (r1.main OR r1.vs IS NOT NULL)
+     ORDER BY n.id, r2.main DESC LIMIT 30`, [id]);
+  const { rows: sameTags } = n.tags.length ? await pool.query(
+    `SELECT ${NOTE_COLS}, (SELECT array_agg(t) FROM unnest(n.tags) t WHERE t = ANY($2)) AS shared
+     FROM notes n WHERE n.id <> $1 AND n.tags && $2 ORDER BY n.updated_at DESC LIMIT 30`, [id, n.tags]) : { rows: [] };
+  return { note: n, sameVerses, sameTags };
 }
 
 async function search(q, opts = {}) {
@@ -372,4 +410,4 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
-module.exports = { commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
+module.exports = { refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };

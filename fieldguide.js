@@ -179,23 +179,64 @@ function page(sec, id) {
   return { section: sec, sectionTitle: SECTIONS[sec].title, site: SITE, item, verses };
 }
 
-// Plain-text search over titles, topics and Say lines.
-function search(q) {
+// Topic search over every page's full text. Titles, topics and "also asked" weigh most, then summaries,
+// then the body. Words are matched loosely (faith/faithful, judge/judging). All words must appear somewhere.
+const STOP = new Set("the and for are but not you your with that this what why how who does did can was were has have from about into its it's they them their there then than when will would should could just like dont doesnt isnt".split(" "));
+const stem = (w) => w.replace(/'s$/, "").replace(/(ing|ers|er|ed|es|s|ly|ful)$/, "").slice(0, 7);
+function wordsOf(q) {
+  return [...new Set(String(q).toLowerCase().replace(/[‘’']/g, "").match(/[a-z0-9]+/g) || [])]
+    .filter((w) => w.length > 2 && !STOP.has(w));
+}
+function textOf(v) {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map(textOf).join(" ");
+  if (v && typeof v === "object") return Object.values(v).map(textOf).join(" ");
+  return "";
+}
+function search(q, limit = 15) {
   if (!state.data) return [];
-  const words = String(q).toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  const words = wordsOf(q);
   if (!words.length) return [];
+  const stems = words.map(stem);
   const out = [];
   for (const [sec, cfg] of Object.entries(SECTIONS)) {
     for (const it of state.data[cfg.list] || []) {
-      const hay = [it.title, it.topic, it.oneLiner, it.summary, it.lead, it.inBrief, (it.alsoAsked || []).join(" ")]
-        .filter(Boolean).join(" ").toLowerCase();
-      const score = words.reduce((s, w) => s + (hay.includes(w) ? 1 : 0), 0);
-      if (score === words.length || (words.length > 2 && score >= words.length - 1)) out.push({ score, s: summary(`${sec}/${it.id}`) });
+      if (!it._idx) {
+        const low = (x) => String(x || "").toLowerCase().replace(/[‘’']/g, "");
+        it._idx = {
+          top: low([it.title, it.topic, (it.alsoAsked || []).join(" ")].join(" ")),
+          mid: low([it.oneLiner, it.summary, it.lead, it.inBrief, it.category].join(" ")),
+          all: low(textOf(it)),
+        };
+      }
+      const ix = it._idx;
+      let score = 0, hits = 0;
+      stems.forEach((st) => {
+        const rx = new RegExp("\\b" + st.replace(/[^a-z0-9]/g, ""));
+        const inTop = rx.test(ix.top), inMid = rx.test(ix.mid);
+        const n = (ix.all.match(new RegExp(rx.source, "g")) || []).length;
+        if (inTop || inMid || n) hits++;
+        score += (inTop ? 6 : 0) + (inMid ? 3 : 0) + Math.min(n, 6) * 0.5;
+      });
+      if (hits === stems.length) out.push({ score, s: summary(`${sec}/${it.id}`, { score }) });
     }
   }
-  return out.sort((a, b) => b.score - a.score).slice(0, 12).map((x) => x.s);
+  return out.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.s);
+}
+
+// Verses a set of Field Guide pages cite, most-cited first.
+function versesOf(keys) {
+  const count = new Map();
+  for (const e of state.refIndex) {
+    if (!keys.includes(e.key)) continue;
+    const k = e.ref;
+    if (!count.has(k)) count.set(k, { ref: e.ref, book: e.book, ch: e.ch, vs: e.vs, ve: e.ve, n: 0, pages: new Set() });
+    const c = count.get(k);
+    c.n++; c.pages.add(e.key);
+  }
+  return [...count.values()].map((c) => ({ ...c, pages: c.pages.size }));
 }
 
 const supported = (sec) => Object.prototype.hasOwnProperty.call(SECTIONS, sec);
 
-module.exports = { start, load, list, page, forPassage, verseCounts, search, supported, status: () => ({ loadedAt: state.loadedAt, error: state.error, pages: state.items.size }) };
+module.exports = { start, load, list, page, forPassage, verseCounts, search, versesOf, supported, status: () => ({ loadedAt: state.loadedAt, error: state.error, pages: state.items.size }) };

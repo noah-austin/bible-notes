@@ -135,10 +135,19 @@
     } else if (data.kind === "recent") {
       let last = null;
       try { last = JSON.parse(localStorage.getItem("bn-last") || "null"); } catch (e) { /* no storage */ }
-      head = (last && !source && !tag ? `<a class="card continue" href="#/read/${last.book}/${last.ch}${last.tab && last.tab !== "study" ? "?tab=" + last.tab : ""}"><div class="card-meta">Continue where you left off</div><div class="card-title">${esc(last.label)}</div></a>` : "")
+      head = (last && !source && !tag ? `<a class="card continue" href="#/read/${last.book}/${last.ch}${last.tab && last.tab !== "read" ? "?tab=" + last.tab : ""}"><div class="card-meta">Continue where you left off</div><div class="card-title">${esc(last.label)}</div></a>` : "")
         + `<h2>Recent notes</h2>`;
     }
-    else head = `<h2>${data.notes.length} note${data.notes.length === 1 ? "" : "s"}</h2>`;
+    else {
+      const kv = data.keyVerses || [], fgN = (data.fieldGuide || []).length, cN = (data.commentary || []).length;
+      const parts = [`${data.notes.length} note${data.notes.length === 1 ? "" : "s"}`];
+      if (fgN) parts.push(`${fgN} Field Guide page${fgN === 1 ? "" : "s"}`);
+      if (kv.length) parts.push(`${kv.length} key verse${kv.length === 1 ? "" : "s"}`);
+      if (cN) parts.push(`${cN} commentary entr${cN === 1 ? "y" : "ies"}`);
+      head = `<h2 class="topic-head">${esc(q)}</h2><p class="muted small">${parts.join(", ")}</p>`
+        + (kv.length ? `<h2 class="kv-head">Key verses</h2><div class="kv">${kv.map((k) => `<a class="kv-row" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><span class="kv-ref">${esc(k.label)}</span>${k.text ? `<span class="kv-text">${esc(k.text)}</span>` : ""}<span class="kv-why">${[k.notes ? `${k.notes} note${k.notes === 1 ? "" : "s"}` : "", k.fg ? `${k.fg} Field Guide` : ""].filter(Boolean).join(", ")}</span></a>`).join("")}</div>` : "")
+        + (data.notes.length ? `<h2>Your notes</h2>` : "");
+    }
     const comHits = (data.commentary || []).map((c) => {
       const ref = `${Refs.name(c.book)} ${c.chapter}${c.vs ? ":" + c.vs + (c.ve && c.ve !== c.vs ? "-" + c.ve : "") : ""}`;
       const snip = esc(c.snippet || "").replace(/&lt;&lt;/g, "<mark>").replace(/&gt;&gt;/g, "</mark>");
@@ -169,9 +178,18 @@
         ${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}?tab=notes">Chapter notes</a><a class="btn" target="_blank" rel="noopener" href="${gateway(refLabel(first))}">Read (NASB 1995)</a>` : ""}
         <button class="btn danger" id="del">Delete</button>
       </div>
-      <p class="muted small">Created ${esc(date(n.created_at))}</p><div id="fgrel"></div>`;
-    if (first) api(`/fg/passage/${first.book}/${first.ch}${first.vs ? `?v=${first.vs}${first.ve ? "&ve=" + first.ve : ""}` : ""}`)
-      .then((f) => { const el = document.getElementById("fgrel"); if (el) el.innerHTML = fgList(f.pages, `In your Field Guide: ${refLabel(first)}`); }).catch(() => {});
+      <div id="fgrel"></div><p class="muted small">Created ${esc(date(n.created_at))}</p>`;
+    api(`/notes/${n.id}/connected`).then((c) => {
+      const el = document.getElementById("fgrel");
+      if (!el) return;
+      let h = "";
+      if (c.passageText && c.passageText.text) h += `<div class="card passage-text"><div class="card-meta">${esc(c.passageText.label)} (BSB)</div><p class="verse-text">${esc(c.passageText.text)}</p></div>`;
+      if (c.sameVerses.length) h += `<h2>Other notes on these verses</h2>${c.sameVerses.map((x) => noteMini(x, x.on)).join("")}`;
+      h += fgList(c.fieldGuide, "Field Guide on these verses");
+      if (c.fieldGuideTopic && c.fieldGuideTopic.length) h += fgList(c.fieldGuideTopic, "Field Guide on this topic");
+      if (c.sameTags.length) h += `<h2>Same tags</h2>${c.sameTags.map((x) => noteMini(x, (x.shared || []).map((t) => "#" + t).join(" "))).join("")}`;
+      el.innerHTML = h ? `<div class="connected">${h}</div>` : "";
+    }).catch(() => {});
     document.getElementById("del").onclick = async () => {
       if (!confirm("Delete this note? This cannot be undone.")) return;
       await api("/notes/" + n.id, { method: "DELETE" });
@@ -312,14 +330,15 @@
 
   async function viewChapter(book, ch, params) {
     setNav("books");
-    const tab = params.get("tab") || "study";
+    const tab = params.get("tab") || "read";
     const focus = +params.get("v") || 0;
-    const [d, lang, counts, fgp, com] = await Promise.all([
+    const [d, lang, counts, fgp, com, rd] = await Promise.all([
       api(`/chapter/${book}/${ch}`),
       tab === "study" ? api(`/lang/${book}/${ch}`) : null,
       tab === "study" ? api(`/verse-counts/${book}/${ch}`) : null,
       api(`/fg/passage/${book}/${ch}`).catch(() => ({ pages: [], counts: {} })),
       tab === "commentary" ? api(`/commentary/${book}/${ch}`) : null,
+      tab === "read" ? api(`/read/${book}/${ch}`) : null,
     ]);
     const fgCounts = fgp.counts || {};
     const label = `${d.name} ${ch}`;
@@ -327,7 +346,9 @@
     const prev = ch > 1 ? `#/read/${book}/${ch - 1}?tab=${tab}` : book > 1 ? `#/read/${book - 1}/${Refs.chapters(book - 1)}?tab=${tab}` : "";
     const next = ch < d.chapters ? `#/read/${book}/${ch + 1}?tab=${tab}` : book < 66 ? `#/read/${book + 1}/1?tab=${tab}` : "";
     let body = "";
-    if (tab === "commentary") {
+    if (tab === "read") {
+      body = readBody(rd, focus);
+    } else if (tab === "commentary") {
       const list = com.commentaries;
       if (!list.length) body = `<div class="empty">No commentary on ${esc(label)} yet. <a href="#/library">Open the library</a> to import some.</div>`;
       else {
@@ -361,11 +382,12 @@
     }
     $app.innerHTML = `
       <div class="row" style="justify-content:space-between"><h1>${esc(label)}</h1>
-        <div class="row"><a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note</a></div></div>
-      <div class="tabs"><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}">${book <= 39 ? "Hebrew" : "Greek"}</a><a class="tab ${tab === "commentary" ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary">Commentary</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length + fgp.pages.length})</a></div>
+        <div class="row"><a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">NASB 1995</a><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note</a></div></div>
+      <div class="tabs"><a class="tab ${tab === "read" ? "on" : ""}" href="#/read/${book}/${ch}">Read</a><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}?tab=study">${book <= 39 ? "Hebrew" : "Greek"}</a><a class="tab ${tab === "commentary" ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary">Commentary</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length + fgp.pages.length})</a></div>
       <div class="pager">${prev ? `<a class="btn" href="${prev}">Previous</a>` : "<span></span>"}<a class="btn" href="#/book/${book}">${esc(d.name)}</a>${next ? `<a class="btn" href="${next}">Next</a>` : "<span></span>"}</div>
       ${body}
       <div class="sheet" id="sheet" hidden></div>`;
+    if (tab === "read") bindRead(book, ch, d.name, focus);
     if (tab === "commentary") {
       bindMore($app);
       if (focus) { const el = [...$app.querySelectorAll(".com[open] .com-entry[data-vs]")].find((x) => +x.dataset.vs <= focus && +x.dataset.ve >= focus); if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 50); }
@@ -408,9 +430,11 @@
 
   async function openVerse(book, ch, v, name) {
     const label = v === 0 ? `${name} ${ch}` : `${name} ${ch}:${v}`;
-    const $s = sheet(`<h2 style="margin-top:0">${esc(label)}</h2><div id="vnotes" class="muted small">Loading...</div>
-      <form id="quick" class="quick"><textarea id="quicktext" rows="3" placeholder="Quick note on ${esc(label)}"></textarea>
+    const $s = sheet(`<h2 style="margin-top:0">${esc(label)}</h2><p class="verse-text" id="vtext"></p>
+      <form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Quick note on ${esc(label)}"></textarea>
         <div class="row"><button class="btn primary" id="quicksave">Save note</button><a class="btn" href="#/new?${qs({ passage: label })}">Full editor</a></div></form>
+      <div id="vnotes" class="muted small">Loading...</div>
+
       <div class="row" style="margin-top:10px">
       <a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a></div>`);
     $s.querySelector("#quick").onsubmit = async (e) => {
@@ -421,19 +445,24 @@
       try {
         await api("/notes", { method: "POST", body: { passage: label, title: "", body, source: "Personal study", tags: "" } });
         META = null; toast("Saved"); $s.hidden = true;
+        if (document.querySelector(".bv")) return route(); // reading view: redraw with the new note marked
         const vn = document.querySelector(`.vnum[data-v="${v}"]`);
         if (vn) { const c = vn.querySelector(".vn:not(.fg)"); if (c) c.textContent = +c.textContent + 1; else vn.insertAdjacentHTML("beforeend", '<span class="vn" title="Your notes">1</span>'); }
       } catch (err) { b.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
     };
+    if (v) api(`/text/${book}/${ch}?v=${v}`).then((t) => { const el = $s.querySelector("#vtext"); if (el && t.text) el.innerHTML = esc(t.text) + ` <span class="muted small">${esc(t.translation)}</span>`; }).catch(() => {});
     const [data, fgv, cv] = await Promise.all([
       api("/notes?" + qs({ q: label })),
       api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`).catch(() => ({ pages: [] })),
       v ? api(`/commentary/${book}/${ch}?v=${v}`).catch(() => ({ commentaries: [] })) : { commentaries: [] },
     ]);
     // In the verse sheet, show only entries on this verse (not chapter introductions).
-    const cvList = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
+    const cvAll = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
+    const tsk = cvAll.find((c) => c.slug === "tsk");
+    const cvList = cvAll.filter((c) => c.slug !== "tsk");
     $s.querySelector("#vnotes").outerHTML = (data.notes.length ? `<div>${data.notes.map((n) => card(n, "")).join("")}</div>` : `<p class="muted">No notes on this verse yet.</p>`)
       + fgList(fgv.pages)
+      + (tsk ? `<h2 class="com-head">Cross-references</h2><div class="xrefs">${tsk.entries.map((e) => xrefHtml(e.body, book)).join("")}</div>` : "")
       + (cvList.length ? `<h2 class="com-head">Commentary</h2>${comGroups(cvList)}` : "");
     bindMore($s);
   }
@@ -445,7 +474,7 @@
     let html = "", lastBook = 0;
     for (const [b, c, v] of e.refs) {
       if (b !== lastBook) { html += `${lastBook ? "</div>" : ""}<div class="verse-group">${esc(Refs.name(b))}</div><div class="chips">`; lastBook = b; }
-      html += `<a class="chip ref" href="#/read/${b}/${c}?v=${v}">${c}:${v}</a>`;
+      html += `<a class="chip ref" href="#/read/${b}/${c}?tab=study&v=${v}">${c}:${v}</a>`;
     }
     if (lastBook) html += "</div>";
     $app.innerHTML = `<div class="lex-head"><span class="og big ${rtl ? "he" : "gr"}">${esc(e.lemma)}</span> <span class="muted">${esc(e.translit)}</span></div>
@@ -453,6 +482,68 @@
       <div class="card lexdef">${lexHtml(e.definition)}</div>
       <h2>Used in ${e.uses} verse${e.uses === 1 ? "" : "s"}</h2>${html}
       <p class="muted small attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
+  }
+
+  // ---- Reading view: English text with your notes and Field Guide pages marked on the verses ----
+  const inlineOn = () => { try { return localStorage.getItem("bn-inline") !== "off"; } catch (e) { return true; } };
+  function noteMini(n, on) {
+    return `<a class="note-mini" href="#/note/${n.id}"><span class="nm-on">${esc(on)}</span><b>${esc(n.title || n.passage || "Note")}</b>${n.snippet ? `<span class="nm-snip">${esc(n.snippet)}</span>` : ""}</a>`;
+  }
+  function readBody(rd, focus) {
+    const notesById = Object.fromEntries(rd.notes.map((n) => [n.id, n]));
+    const byV = rd.byVerse || {}, fgC = rd.fgCounts || {};
+    const inline = inlineOn();
+    const whole = (byV[0] || []).map((id) => notesById[id]).filter(Boolean);
+    const shown = new Set(whole.map((n) => n.id));
+    let html = "";
+    // Everything on this chapter at a glance
+    const nNotes = rd.notes.length, nFg = rd.fieldGuide.length;
+    html += `<div class="conn-bar">
+      <span>${nNotes ? `<b>${nNotes}</b> note${nNotes === 1 ? "" : "s"}` : "No notes yet"}</span>
+      ${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide page${nFg === 1 ? "" : "s"}</span>` : ""}
+      <label class="switch"><input type="checkbox" id="inline" ${inline ? "checked" : ""}> Notes in text</label></div>`;
+    if (whole.length) html += `<div class="inline-notes">${whole.map((n) => noteMini(n, "On the whole chapter")).join("")}</div>`;
+    if (!rd.items.length) return html + `<div class="empty">English text isn't available for this chapter.</div>`;
+    let para = [], pending = [];
+    const flush = () => {
+      if (para.length) html += `<p class="bp">${para.join(" ")}</p>`;
+      if (inline && pending.length) html += `<div class="inline-notes">${pending.join("")}</div>`;
+      para = []; pending = [];
+    };
+    for (const it of rd.items) {
+      if (it[0] === "h") { flush(); html += `<h3 class="bh">${esc(it[1])}</h3>`; continue; }
+      if (it[0] === "p") { flush(); continue; }
+      const v = it[1], ids = (byV[v] || []).filter((id) => notesById[id]), f = fgC[v] || 0;
+      para.push(`<span class="bv${ids.length ? " has-note" : ""}${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn">${v}</sup>${esc(it[2]).replace(/\n/g, "<br>")}${ids.length ? `<span class="mk-note" title="Your notes">${ids.length}</span>` : ""}${f ? `<span class="mk-fg" title="Field Guide pages">${f}</span>` : ""}</span>`);
+      for (const id of ids) if (!shown.has(id)) { shown.add(id); pending.push(noteMini(notesById[id], `${rd.ch}:${v}`)); }
+    }
+    flush();
+    html += `<p class="muted small attr">${esc(rd.translation.name)} (public domain), shown until NASB 1995 permission comes through. Tap any verse for your notes, Field Guide pages, cross-references and commentary.</p>`;
+    return html;
+  }
+  function bindRead(book, ch, name, focus) {
+    $app.querySelectorAll(".bv").forEach((el) => (el.onclick = () => openVerse(book, ch, +el.dataset.v, name)));
+    const t = document.getElementById("inline");
+    if (t) t.onchange = () => { try { localStorage.setItem("bn-inline", t.checked ? "on" : "off"); } catch (e) { /* no storage */ } route(); };
+    if (focus) { const el = document.getElementById("v" + focus); if (el) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }
+  }
+
+  // Treasury of Scripture Knowledge text -> tappable references. Bare "4:18" means the current book.
+  function xrefHtml(text, book) {
+    let cur = book;
+    return String(text || "").split(/\n+/).map((line) => {
+      line = line.trim();
+      if (!line) return "";
+      if (!/\d/.test(line)) return `<div class="xr-key">${esc(line.replace(/\.$/, ""))}</div>`;
+      const links = line.split(/\s*;\s*/).map((tok) => {
+        let r = Refs.extract(tok)[0];
+        if (r) cur = r.book;
+        else { const m = tok.match(/^(\d{1,3}):(\d{1,3})(?:[-,](\d{1,3}))?/); if (m) r = { book: cur, ch: +m[1], vs: +m[2], ve: m[3] ? +m[3] : null }; }
+        if (!r || !r.ch || r.ch > Refs.chapters(r.book)) return "";
+        return `<a class="chip ref" href="#/read/${r.book}/${r.ch}?v=${r.vs || ""}">${esc(Refs.format(r))}</a>`;
+      }).join("");
+      return links ? `<div class="chips xr">${links}</div>` : "";
+    }).join("");
   }
 
   // ---- Commentary library ----

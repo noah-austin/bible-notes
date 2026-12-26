@@ -7,6 +7,7 @@ const db = require("./db");
 const lang = require("./lang");
 const fg = require("./fieldguide");
 const importer = require("./commentary_import");
+const english = require("./english");
 const Refs = require("./public/refs.js");
 
 const PORT = process.env.PORT || 3000;
@@ -97,7 +98,10 @@ app.get("/api/notes", wrap(async (req, res) => {
       out.fieldGuide = out.kind === "ref"
         ? (out.ref.ch ? fg.forPassage(out.ref.book, out.ref.ch, out.ref.ch2 ? null : out.ref.vs, out.ref.ve) : [])
         : fg.search(req.query.q);
-      if (out.kind === "text") out.commentary = await db.searchCommentary(String(req.query.q).trim(), 15);
+      if (out.kind === "text") {
+        out.commentary = await db.searchCommentary(String(req.query.q).trim(), 15);
+        out.keyVerses = await keyVerses(out.notes.slice(0, 40), out.fieldGuide);
+      }
     }
     return res.json(out);
   }
@@ -137,6 +141,63 @@ app.get("/api/book/:book", wrap(async (req, res) => {
   res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await db.counts(book) });
 }));
 // ---- Original languages ----
+// ---- Reading and connections ----
+const snip = (t, n = 180) => { const s = String(t || "").replace(/[#>*_-]+\s/g, "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s; };
+const lite = (n) => ({ id: n.id, title: n.title, passage: n.passage, source: n.source, tags: n.tags, updated_at: n.updated_at, snippet: snip(n.body) });
+
+// The verses a topic keeps coming back to: cited by your matching notes (weighted) and matching Field Guide pages.
+async function keyVerses(notes, fgPages) {
+  const tally = new Map();
+  const add = (r, w, kind) => {
+    if (r.vs == null) return;
+    const ve = r.ve && r.ve < 200 ? r.ve : null;
+    const k = [r.book, r.ch, r.vs, ve].join(".");
+    if (!tally.has(k)) tally.set(k, { book: r.book, ch: r.ch, vs: r.vs, ve, score: 0, notes: 0, fg: 0 });
+    const t = tally.get(k);
+    t.score += w; t[kind]++;
+  };
+  for (const r of await db.refsOf(notes.map((n) => n.id))) add(r, r.main ? 3 : 2, "notes");
+  for (const v of fg.versesOf((fgPages || []).map((p) => p.key))) add(v, 1 + v.pages, "fg");
+  return [...tally.values()].sort((a, b) => b.score - a.score).slice(0, 10)
+    .map((t) => ({ ...t, label: Refs.format(t), text: snip(english.verses(t.book, t.ch, t.vs, t.ve), 220) }));
+}
+
+app.get("/api/read/:book/:ch", wrap(async (req, res) => {
+  const b = +req.params.book, c = +req.params.ch;
+  if (!(b >= 1 && b <= 66) || !(c >= 1 && c <= Refs.chapters(b))) return res.status(404).json({ error: "No such chapter." });
+  const [notes, refs] = await Promise.all([db.chapter(b, c), db.chapterRefs(b, c)]);
+  const byVerse = {};
+  for (const r of refs) {
+    const from = r.vs || 0, to = r.vs ? Math.min(r.ve || r.vs, 200) : 0;
+    for (let v = from; v <= to; v++) (byVerse[v] = byVerse[v] || []).includes(r.note_id) || byVerse[v].push(r.note_id);
+  }
+  res.json({
+    book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: { name: english.NAME, short: english.SHORT },
+    items: english.chapter(b, c) || [], notes: notes.map(lite), byVerse,
+    fieldGuide: fg.forPassage(b, c, null, null), fgCounts: fg.verseCounts(b, c),
+  });
+}));
+app.get("/api/text/:book/:ch", (req, res) => {
+  const b = +req.params.book, c = +req.params.ch, vs = +req.query.v || 0, ve = +req.query.ve || 0;
+  res.json({ translation: english.SHORT, text: vs ? english.verses(b, c, vs, ve) : "" });
+});
+app.get("/api/notes/:id/connected", wrap(async (req, res) => {
+  const c = await db.connected(+req.params.id);
+  if (!c) return res.status(404).json({ error: "Not found." });
+  const main = c.note.refs.filter((r) => r.main);
+  const refs = (main.length ? main : c.note.refs).slice(0, 6);
+  const seen = new Set(), pages = [];
+  for (const r of refs) for (const p of fg.forPassage(r.book, r.ch, r.vs, r.ve && r.ve < 200 ? r.ve : r.vs)) if (!seen.has(p.key)) { seen.add(p.key); pages.push(p); }
+  // Field Guide pages on the same topic (by title and tags), not already listed.
+  const topical = fg.search([c.note.title, ...c.note.tags].join(" "), 6).filter((p) => !seen.has(p.key));
+  res.json({
+    sameVerses: c.sameVerses.map((n) => ({ ...lite(n), on: Refs.format({ book: n.book, ch: n.ch, vs: n.vs, ve: n.ve }) })),
+    sameTags: c.sameTags.map((n) => ({ ...lite(n), shared: n.shared })),
+    fieldGuide: pages, fieldGuideTopic: c.note.title || c.note.tags.length ? topical : [],
+    passageText: main[0] && main[0].vs ? { label: Refs.format(main[0]), text: english.verses(main[0].book, main[0].ch, main[0].vs, main[0].ve && main[0].ve < 200 ? main[0].ve : null) } : null,
+  });
+}));
+
 // ---- Commentary library ----
 app.get("/api/commentaries", wrap(async (req, res) => res.json(await db.commentaries())));
 app.get("/api/commentary/:book/:ch", wrap(async (req, res) => {

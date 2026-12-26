@@ -79,3 +79,19 @@ API (session cookie or `Authorization: Bearer $API_TOKEN`):
 Darash reads the Gospel Field Guide's content from the Evangelism repo every 30 minutes and shows Answers,
 Convictions, gospel paths and Reasons to Believe under the verses they cite (`fieldguide.js`, `/api/fg/...`).
 Set `FIELD_GUIDE_URL` to the Field Guide's address for "Open there" links.
+
+## Reading and connections
+
+Each chapter opens on **Read**: the English text (Berean Standard Bible, public domain, in `english/`, built by
+`tools/build_english.py`) with every verse you have a note on shaded gold and counted, Field Guide pages counted in
+teal, and your notes shown right under the verses they belong to (toggle "Notes in text"). Tap a verse for its text,
+your notes, Field Guide pages, cross-references (Treasury of Scripture Knowledge, once imported) and commentary.
+
+A word search is a topic search: your notes (words and tags), Field Guide pages (full text), key verses the topic
+keeps returning to (from your notes and the Field Guide, with their text), and commentary.
+Each note page shows the passage text, other notes on the same verses, Field Guide pages on those verses and on
+the same topic, and notes sharing a tag.
+
+- `GET /api/read/:book/:ch`: text, notes, verse-to-note map, Field Guide pages and counts
+- `GET /api/text/:book/:ch?v=&ve=`: verse text
+- `GET /api/notes/:id/connected`
