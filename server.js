@@ -2,6 +2,7 @@
 const crypto = require("crypto");
 const path = require("path");
 const express = require("express");
+const compression = require("compression");
 const db = require("./db");
 const lang = require("./lang");
 const fg = require("./fieldguide");
@@ -20,7 +21,18 @@ if (!PASSWORD) console.warn("APP_PASSWORD is not set: nobody can sign in until i
 
 const app = express();
 app.set("trust proxy", 1);
-app.use(express.json({ limit: "5mb" }));
+app.disable("x-powered-by");
+app.use(compression());
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "same-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=15552000");
+  next();
+});
+// Before sign-in only the tiny login body is accepted; bigger bodies are parsed after the auth check.
+app.use("/api/login", express.json({ limit: "10kb" }));
 
 // ---- Auth: a signed cookie for the browser, a bearer token for scripts (Claude). ----
 const sign = (v) => crypto.createHmac("sha256", SECRET).update(v).digest("base64url");
@@ -30,7 +42,8 @@ const same = (a, b) => {
 };
 function cookieValue(req, name) {
   const m = String(req.headers.cookie || "").match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch (e) { return null; }
 }
 function signedIn(req) {
   const auth = req.headers.authorization || "";
@@ -46,7 +59,7 @@ app.post("/api/login", (req, res) => {
   const t = tries.get(ip) || { n: 0, at: Date.now() };
   if (Date.now() - t.at > 15 * 60e3) { t.n = 0; t.at = Date.now(); }
   if (t.n >= 10) return res.status(429).json({ error: "Too many tries. Wait 15 minutes." });
-  if (!PASSWORD || !same(String(req.body.password || ""), PASSWORD)) {
+  if (!PASSWORD || !same(String((req.body && req.body.password) || ""), PASSWORD)) {
     t.n++; tries.set(ip, t);
     return res.status(401).json({ error: "Wrong password." });
   }
@@ -63,6 +76,9 @@ app.get("/api/me", (req, res) => res.json({ signedIn: signedIn(req) }));
 app.get("/health", (req, res) => res.send("ok"));
 
 app.use("/api", (req, res, next) => (signedIn(req) ? next() : res.status(401).json({ error: "Sign in first." })));
+app.use("/api", express.json({ limit: "10mb" }));
+// Greek/Hebrew text and lexicon never change between deploys of the data: let the browser keep them a day.
+app.use(["/api/lang", "/api/word"], (req, res, next) => { res.setHeader("Cache-Control", "private, max-age=86400"); next(); });
 
 // ---- Notes API ----
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
@@ -201,6 +217,14 @@ app.get("/api/export.md", wrap(async (req, res) => {
 // ---- The app itself ----
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0, index: "index.html" }));
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+
+// Errors (bad JSON and the like): a short message, never a stack trace.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: status === 413 ? "Too large." : status < 500 ? "Bad request." : "Something went wrong." });
+});
 
 fg.start();
 db.migrate()

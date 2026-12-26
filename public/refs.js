@@ -28,8 +28,8 @@
     eccles: 21, qoh: 21, song: 22, sos: 22, songofsongs: 22, songs: 22, canticles: 22, isa: 23, jer: 24,
     je: 24, lam: 25, la: 25, ezek: 26, eze: 26, ezk: 26, dan: 27, dn: 27, da: 27, hos: 28, ho: 28, joe: 29,
     jl: 29, am: 30, amo: 30, obad: 31, ob: 31, oba: 31, jon: 32, jnh: 32, mic: 33, mi: 33, nah: 34, na: 34,
-    hab: 35, zeph: 36, zep: 36, hag: 37, hg: 37, zech: 38, zec: 38, mal: 39, ml: 39, mt: 40, matt: 40, mat: 40,
-    mk: 41, mrk: 41, mar: 41, lk: 42, luk: 42, jn: 43, jhn: 43, joh: 43, ac: 44, act: 44, rom: 45, ro: 45,
+    is: 23, hab: 35, zeph: 36, zep: 36, hag: 37, hg: 37, zech: 38, zec: 38, mal: 39, ml: 39, mt: 40, matt: 40, mat: 40,
+    mk: 41, mrk: 41, mar: 41, lk: 42, luk: 42, lu: 42, mr: 41, jn: 43, jhn: 43, joh: 43, ac: 44, act: 44, rom: 45, ro: 45,
     rm: 45, "1cor": 46, "1co": 46, "2cor": 47, "2co": 47, gal: 48, ga: 48, eph: 49, ephes: 49, phil: 50,
     php: 50, pp: 50, col: 51, "1thess": 52, "1th": 52, "1thes": 52, "2thess": 53, "2th": 53, "2thes": 53,
     "1tim": 54, "1ti": 54, "2tim": 55, "2ti": 55, tit: 56, ti: 56, philem: 57, phm: 57, phlm: 57, heb: 58,
@@ -38,10 +38,15 @@
     revelations: 66, rv: 66,
   };
   // Abbreviations clear enough to count with a chapter alone ("Ps 23", "Rom 8").
-  const CHAPTER_OK = new Set(["ps", "psa", "pss", "gen", "exod", "lev", "deut", "josh", "judg", "neh", "esth", "prov",
+  const CHAPTER_OK = new Set(["mt", "ex", "exo", "gen", "phlm", "phm", "ps", "psa", "pss", "gen", "exod", "lev", "deut", "josh", "judg", "neh", "esth", "prov",
     "eccl", "isa", "jer", "lam", "ezek", "dan", "hos", "obad", "mic", "hab", "zeph", "zech", "mal", "matt", "mk", "lk",
     "jn", "rom", "gal", "eph", "phil", "col", "heb", "jas", "rev", "1sam", "2sam", "1kgs", "2kgs", "1chr", "2chr",
     "1cor", "2cor", "1thess", "2thess", "1tim", "2tim", "1pet", "2pet", "1jn", "2jn", "3jn"]);
+  // Written in lowercase, an abbreviation counts only if it can't be an ordinary word ("is 3:30", "am 7:00").
+  const LOWER_STOP = new Set(["act", "mar", "pro", "jam", "tit", "dan", "joe", "jon", "gal", "col", "hag", "mic", "lam",
+    "num", "song", "songs", "jud", "est", "eze", "neh"]);
+  const LOWER_OK = new Set(["mt", "mk", "lk", "jn", "ps"]);
+  const lowerOk = (k) => FULL[k] || LOWER_OK.has(k) || (k.replace(/^\d/, "").length >= 3 && !LOWER_STOP.has(k)) || /^\d/.test(k);
   // Full names (and "Psalm") are safe in free text even without a verse.
   const FULL = {};
   NAMES.forEach((n, i) => { FULL[key(n)] = i + 1; });
@@ -88,8 +93,9 @@
     const s = String(q || "").trim();
     const m = s.match(/^((?:[123]|first|second|third|1st|2nd|3rd|i{1,3})?\s*[a-z][a-z.\s]*?)\.?\s*(\d{1,3})(?:\s*([:.])\s*(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?|\s*[-\u2013]\s*(\d{1,3}))?\s*$/i);
     if (!m) {
-      const b = bookFromQuery(s);
-      return b && /[a-z]{3,}/i.test(s) && !/\d/.test(s.replace(/^[123]/, "")) ? { book: b, ch: null } : null;
+      const k = key(s);
+      const b = FULL[k] || (ALIAS[k] && (/^\d/.test(k) || (k.length >= 3 && !LOWER_STOP.has(k))) ? ALIAS[k] : 0);
+      return b && !/\d/.test(s.replace(/^[123]/, "")) ? { book: b, ch: null } : null;
     }
     const book = bookFromQuery(m[1]);
     if (!book) return null;
@@ -103,8 +109,22 @@
   }
 
   // Every reference in a block of text -> [{ book, ch, vs, ve }] (vs null = whole chapter).
-  const BOOK_RX = "((?:[123]|I{1,3}|First|Second|Third|1st|2nd|3rd)\\s*)?([A-Z][a-z]+(?:\\s+of\\s+(?:Solomon|Songs))?)\\.?";
-  const RX = new RegExp("\\b" + BOOK_RX + "\\s*(\\d{1,3})((?:\\s*[:.]\\s*\\d{1,3}(?:\\s*[-\\u2013]\\s*\\d{1,3})?(?:\\s*,\\s*\\d{1,3}(?:\\s*[-\\u2013]\\s*\\d{1,3})?(?![:.]\\d)(?!\\s*[A-Z]))*)?(?:\\s*[-\\u2013]\\s*\\d{1,3}(?![:.]\\d))?(?:\\s*;\\s*\\d{1,3}(?!\\s*[A-Z])(?:\\s*[:.]\\s*\\d{1,3}(?:\\s*[-\\u2013]\\s*\\d{1,3})?(?:\\s*,\\s*\\d{1,3}(?:\\s*[-\\u2013]\\s*\\d{1,3})?(?![:.]\\d)(?!\\s*[A-Z]))*)?)*)", "g");
+  const BOOK_RX = "((?:[123]|I{1,3}|First|Second|Third|1st|2nd|3rd)\\s*)?([A-Za-z][a-z]+(?:\\s+of\\s+(?:Solomon|Songs))?)\\.?";
+  const RX = new RegExp("\\b" + BOOK_RX + "\\s*(\\d{1,3})((?:\\s*[:.]\\s*\\d{1,3}(?:\\s*[-\\u2013\\u2014]\\s*\\d{1,3}(?:\\s*[:.]\\s*\\d{1,3})?)?(?:\\s*,\\s*\\d{1,3}(?:\\s*[-\\u2013\\u2014]\\s*\\d{1,3})?(?![:.]\\d)(?!\\s*[A-Z])(?!\\s+(?!and\\b|or\\b|ff\\b)[a-z]))*)?(?:\\s*[-\\u2013\\u2014]\\s*\\d{1,3}(?![:.]\\d))?(?:\\s*;\\s*\\d{1,3}(?!\\s*[A-Z])(?:\\s*[:.]\\s*\\d{1,3}(?:\\s*[-\\u2013]\\s*\\d{1,3})?(?:\\s*,\\s*\\d{1,3}(?:\\s*[-\\u2013]\\s*\\d{1,3})?(?![:.]\\d)(?!\\s*[A-Z]))*)?)*)", "g");
+  // Like text.replace(RX, fn), except that when fn returns null (not a reference) the scan
+  // resumes right after the first word, so "and 1 Cor 13:4" still finds "1 Cor 13:4".
+  function scan(text, fn) {
+    const str = String(text || "");
+    let out = "", last = 0, m;
+    const rx = new RegExp(RX.source, "g"); // own copy: fn may call extract() (nested scan)
+    while ((m = rx.exec(str))) {
+      const r = fn(...m);
+      if (r == null) { rx.lastIndex = m.index + Math.max(1, (m[0].match(/^\S+/) || [""])[0].length); continue; }
+      out += str.slice(last, m.index) + r;
+      last = m.index + m[0].length;
+    }
+    return out + str.slice(last);
+  }
   function extract(text) {
     const out = [];
     const seen = new Set();
@@ -113,24 +133,34 @@
       const id = [r.book, r.ch, r.vs, r.ve].join(".");
       if (!seen.has(id)) { seen.add(id); out.push(r); }
     };
-    String(text || "").replace(RX, (all, num, word, ch, rest) => {
+    scan(text, (all, num, word, ch, rest) => {
       const k = key((num || "") + word);
       const book = FULL[k] || ALIAS[k];
-      if (!book) return all;
+      if (!book) return null;
       const hasVerse = /^\s*[:.]\s*\d/.test(rest);
-      if (!FULL[k] && !hasVerse && !CHAPTER_OK.has(k)) return all; // most abbreviations need chapter:verse
-      if (!hasVerse && /^\s*\.\s*\d/.test(rest)) return all;
+      if (!FULL[k] && !hasVerse && !CHAPTER_OK.has(k)) return null; // most abbreviations need chapter:verse
+      if (/^[a-z]/.test(word) && (!hasVerse || !lowerOk(k))) return null; // lowercase: chapter:verse and not a common word
+      if (!hasVerse && /^\s*\.\s*\d/.test(rest)) return null;
       // Split "8:28, 31; 9:1-4" into pieces, carrying the chapter forward.
       const pieces = (ch + rest).split(/\s*;\s*/);
       pieces.forEach((p) => {
-        const cm = p.match(/^(\d{1,3})(?:\s*[:.]\s*(.+)|\s*[-\u2013]\s*(\d{1,3}))?\s*$/);
+        const cm = p.match(/^(\d{1,3})(?:\s*[:.]\s*(.+)|\s*[-\u2013\u2014]\s*(\d{1,3}))?\s*$/);
         if (!cm) return;
         const c = +cm[1];
         if (ONE_CHAPTER.has(name(book)) && !cm[2] && !cm[3]) return add({ book, ch: 1, vs: c, ve: null });
+        if (cm[3] && ONE_CHAPTER.has(name(book))) return add({ book, ch: 1, vs: c, ve: +cm[3] });
         if (cm[3]) { for (let x = c; x <= +cm[3] && x <= chapters(book); x++) add({ book, ch: x, vs: null, ve: null }); return; }
         if (!cm[2]) return add({ book, ch: c, vs: null, ve: null });
+        // Across chapters ("10:16-11:1"): the rest of the first chapter, whole chapters between, the start of the last.
+        const xm = cm[2].match(/^(\d{1,3})\s*[-\u2013\u2014]\s*(\d{1,3})\s*[:.]\s*(\d{1,3})/);
+        if (xm && +xm[2] > c) {
+          add({ book, ch: c, vs: +xm[1], ve: 200 });
+          for (let x = c + 1; x < +xm[2] && x <= chapters(book); x++) add({ book, ch: x, vs: null, ve: null });
+          if (+xm[2] <= chapters(book)) add({ book, ch: +xm[2], vs: 1, ve: +xm[3] > 1 ? +xm[3] : null });
+          return;
+        }
         cm[2].split(/\s*,\s*/).forEach((v) => {
-          const vm = v.match(/^(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?/);
+          const vm = v.match(/^(\d{1,3})(?:\s*[-\u2013\u2014]\s*(\d{1,3}))?/);
           if (vm) add({ book, ch: c, vs: +vm[1], ve: vm[2] ? +vm[2] : null });
         });
       });
@@ -141,14 +171,15 @@
 
   // Wrap each reference in text: fn(matchedText, firstRef) returns the replacement.
   function linkify(text, fn) {
-    return String(text || "").replace(RX, (all, num, word, ch, rest) => {
+    return scan(text, (all, num, word, ch, rest) => {
       const k = key((num || "") + word);
       const book = FULL[k] || ALIAS[k];
-      if (!book) return all;
+      if (!book) return null;
       const hasVerse = /^\s*[:.]\s*\d/.test(rest);
-      if (!FULL[k] && !hasVerse && !CHAPTER_OK.has(k)) return all;
+      if (!FULL[k] && !hasVerse && !CHAPTER_OK.has(k)) return null;
+      if (/^[a-z]/.test(word) && (!hasVerse || !lowerOk(k))) return null;
       const first = extract(all)[0];
-      return first ? fn(all, first) : all;
+      return first ? fn(all, first) : null;
     });
   }
 
@@ -156,7 +187,7 @@
     if (!r) return "";
     let s = name(r.book) + (r.ch ? " " + r.ch : "");
     if (r.ch2) s += "-" + r.ch2;
-    if (r.vs != null) s += ":" + r.vs + (r.ve ? "-" + r.ve : "");
+    if (r.vs != null) s += ":" + r.vs + (r.ve >= 200 ? "ff" : r.ve ? "-" + r.ve : "");
     return s;
   }
 

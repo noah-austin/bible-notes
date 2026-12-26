@@ -172,3 +172,10 @@ a.card:hover { border-color: var(--ask); }
 .linkish { background: none; border: 0; color: var(--ask); font: inherit; font-weight: 600; padding: 4px 0; cursor: pointer; }
 .com-head { color: var(--accent); }
 .card.warn { border-left: 4px solid #b4572e; }
+
+.words.rtl .gl { direction: ltr; unicode-bidi: isolate; }
+.continue { border-left: 4px solid var(--accent); }
+.continue .card-meta { color: var(--accent); font-weight: 600; }
+.foot-links { margin: 24px 0 8px; gap: 16px; font-size: 0.9rem; }
+.quick { margin-top: 12px; }
+.quick textarea { width: 100%; box-sizing: border-box; min-height: 70px; margin-bottom: 8px; }

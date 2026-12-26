@@ -32,6 +32,8 @@ const CATALOG = [
     tradition: "Methodist (Arminian), historical and linguistic", license: "Public domain", sort: 70 },
   { slug: "calvin", source: "john-calvin", title: "Calvin's Commentaries", short: "Calvin", author: "John Calvin", year: "1550s",
     tradition: "Reformed", license: "Public domain", sort: 80 },
+  { slug: "tsk", source: "tsk", title: "Treasury of Scripture Knowledge (cross-references)", short: "Cross-references", author: "R. A. Torrey (ed.)", year: "1880s",
+    tradition: "Cross-references for every verse", license: "Public domain", sort: 5 },
 ];
 
 let job = null; // { slug, title, book, books, chapters, entries, startedAt, finishedAt, error }

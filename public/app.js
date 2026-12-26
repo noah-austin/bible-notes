@@ -2,6 +2,7 @@
 (function () {
   const $app = document.getElementById("app");
   let META = null;
+  let SEQ = 0; // bumped on every navigation; a page load that finishes after you've moved on is dropped
 
   // ---- helpers ----
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -19,6 +20,7 @@
   }
 
   async function api(path, opts = {}) {
+    const my = SEQ;
     const res = await fetch("/api" + path, {
       method: opts.method || "GET",
       headers: opts.body ? { "Content-Type": "application/json" } : {},
@@ -27,6 +29,7 @@
     });
     if (res.status === 401 && path !== "/login") { showLogin(); throw new Error("signed out"); }
     const data = await res.json().catch(() => ({}));
+    if (!opts.method && my !== SEQ) throw new Error("stale");
     if (!res.ok) throw new Error(data.error || "Request failed");
     return data;
   }
@@ -64,7 +67,7 @@
     for (const w of words) { const j = text.toLowerCase().indexOf(w); if (j >= 0) { i = Math.max(0, j - 60); break; } }
     let s = esc(text.slice(i, i + 200)) + (text.length > i + 200 ? "..." : "");
     if (i > 0) s = "..." + s;
-    words.forEach((w) => { s = s.replace(new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi"), "<mark>$1</mark>"); });
+    if (words.length) s = s.replace(new RegExp("(" + words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>");
     return s;
   }
 
@@ -129,7 +132,12 @@
       head = `<div class="row" style="justify-content:space-between;margin:6px 0 10px">
         <h2 style="margin:0">${esc(data.label)}</h2>
         <div class="row">${readLink}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></div></div>`;
-    } else if (data.kind === "recent") head = `<h2>Recent notes</h2>`;
+    } else if (data.kind === "recent") {
+      let last = null;
+      try { last = JSON.parse(localStorage.getItem("bn-last") || "null"); } catch (e) { /* no storage */ }
+      head = (last && !source && !tag ? `<a class="card continue" href="#/read/${last.book}/${last.ch}${last.tab && last.tab !== "study" ? "?tab=" + last.tab : ""}"><div class="card-meta">Continue where you left off</div><div class="card-title">${esc(last.label)}</div></a>` : "")
+        + `<h2>Recent notes</h2>`;
+    }
     else head = `<h2>${data.notes.length} note${data.notes.length === 1 ? "" : "s"}</h2>`;
     const comHits = (data.commentary || []).map((c) => {
       const ref = `${Refs.name(c.book)} ${c.chapter}${c.vs ? ":" + c.vs + (c.ve && c.ve !== c.vs ? "-" + c.ve : "") : ""}`;
@@ -138,8 +146,11 @@
         <div class="card-meta com-range">${esc(c.short || c.title)}</div><div class="card-title">${esc(ref)}</div><div class="card-snip">${snip}</div></a>`;
     }).join("");
     const fgHtml = fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2 class="com-head">In your commentaries</h2>${comHits}` : "");
+    const foot = data.kind === "recent" && !source && !tag ? `<div class="row foot-links"><a href="/api/export.md">Export notes (Markdown)</a><a href="/api/export.json">Export (JSON backup)</a><button class="linkish" id="signout">Sign out</button></div>` : "";
     $r.innerHTML = head + (data.notes.length ? data.notes.map((n) => card(n, data.kind === "text" ? q : "")).join("")
-      : `<div class="empty">${data.kind === "recent" && !source && !tag ? 'No notes yet. Tap <b>New note</b> to write your first one.' : fgHtml ? "No notes yet." : "Nothing found."}</div>`) + fgHtml;
+      : `<div class="empty">${data.kind === "recent" && !source && !tag ? 'No notes yet. Tap <b>New note</b> to write your first one.' : fgHtml ? "No notes yet." : "Nothing found."}</div>`) + fgHtml + foot;
+    const so = document.getElementById("signout");
+    if (so) so.onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); showLogin(); };
   }
 
   async function viewNote(id) {
@@ -173,15 +184,27 @@
   async function viewEdit(id, params) {
     setNav(id ? "" : "new");
     const m = await meta();
-    const DRAFT = "bn-draft";
+    // Unsaved work is kept on this device (new notes and edits alike) until it is saved or discarded.
+    const DRAFT = id ? "bn-draft-" + id : "bn-draft";
+    const readDraft = () => { try { return JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch (e) { return null; } };
+    const dropDraft = () => { try { localStorage.removeItem(DRAFT); } catch (e) { /* no storage */ } };
+    const draft = readDraft();
+    const hasText = (d) => d && ((d.body || "").trim() || (d.title || "").trim());
     let n = id ? await api("/notes/" + id) : null;
-    if (!n) {
-      let draft = null;
-      try { draft = JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch (e) { /* no storage */ }
-      n = draft && !params.get("passage") ? draft : { title: "", passage: params.get("passage") || "", body: "", source: params.get("source") || "Personal study", tags: [] };
+    let banner = "";
+    if (id) {
+      if (hasText(draft) && (draft.body !== n.body || draft.title !== n.title || draft.passage !== n.passage)) {
+        n = { ...n, ...draft };
+        banner = `<div class="card warn small">Restored changes you hadn't saved. <button class="linkish" id="discard">Discard them</button></div>`;
+      }
+    } else if (params.get("passage") && hasText(draft)) {
+      n = { title: "", passage: params.get("passage"), body: "", source: params.get("source") || "Personal study", tags: [] };
+      banner = `<div class="card warn small">You have an unsaved note${draft.passage ? " on " + esc(draft.passage) : ""}. Typing here replaces it. <button class="linkish" id="opendraft">Open it instead</button></div>`;
+    } else {
+      n = hasText(draft) ? draft : { title: "", passage: params.get("passage") || "", body: "", source: params.get("source") || "Personal study", tags: [] };
     }
     $app.innerHTML = `
-      <h1>${id ? "Edit note" : "New note"}</h1>
+      <h1>${id ? "Edit note" : "New note"}</h1>${banner}
       <form id="ef">
         <div class="field"><label for="passage">Passage (the verses this note is about)</label>
           <input type="text" id="passage" placeholder="Matthew 8:1-4" value="${esc(n.passage)}" autocomplete="off"></div>
@@ -198,13 +221,14 @@
           <textarea id="body" placeholder="Write freely. Any reference you type (Rom 8:28, John 3, Ps 23) is filed under that verse automatically.">${esc(n.body)}</textarea>
           <div class="detected" id="detected"></div></div>
         <div class="row">
-          <button class="btn primary" type="submit">Save</button>
+          <button class="btn primary" type="submit" id="savebtn">Save</button>
           <a class="btn" href="${id ? "#/note/" + id : "#/"}" id="cancel">Cancel</a>
           <span class="muted small">Formatting: "- " bullet, "# " heading, "> " quote, **bold**</span>
         </div>
       </form>`;
     const $ = (s) => document.getElementById(s);
     const values = () => ({ passage: $("passage").value, title: $("title").value, source: $("source").value, tags: $("tags").value, body: $("body").value });
+    let dirty = false;
     const detect = () => {
       const v = values();
       const main = Refs.extract(v.passage).map(Refs.format);
@@ -212,23 +236,40 @@
       $("detected").textContent = main.length || other.length
         ? "Filed under: " + main.concat(other).slice(0, 25).join(", ") + (main.length + other.length > 25 ? " ..." : "")
         : "No references detected yet.";
-      if (!id) { try { localStorage.setItem(DRAFT, JSON.stringify({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) })); } catch (e) { /* no storage */ } }
+      if (dirty) { try { localStorage.setItem(DRAFT, JSON.stringify({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) })); } catch (e) { /* no storage */ } }
     };
-    ["passage", "title", "body", "tags", "source"].forEach((k) => $(k).addEventListener("input", detect));
+    ["passage", "title", "body", "tags", "source"].forEach((k) => $(k).addEventListener("input", () => { dirty = true; detect(); }));
     detect();
+    if ($("discard")) $("discard").onclick = () => { dropDraft(); route(); };
+    if ($("opendraft")) $("opendraft").onclick = () => { location.hash = "#/new"; };
     if (!id && !n.passage) $("passage").focus();
     const save = async (e) => {
       if (e) e.preventDefault();
       const v = values();
       if (!v.body.trim() && !v.title.trim()) return toast("Write something first");
-      const saved = id ? await api("/notes/" + id, { method: "PUT", body: v }) : await api("/notes", { method: "POST", body: v });
-      try { if (!id) localStorage.removeItem(DRAFT); } catch (err) { /* no storage */ }
+      const btn = $("savebtn");
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = "Saving...";
+      // Keep a copy until the server confirms, so a dropped connection or expired sign-in loses nothing.
+      try { localStorage.setItem(DRAFT, JSON.stringify({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) })); } catch (err) { /* no storage */ }
+      let saved;
+      try {
+        saved = id ? await api("/notes/" + id, { method: "PUT", body: v }) : await api("/notes", { method: "POST", body: v });
+      } catch (err) {
+        if (err.message !== "signed out") toast(/fetch|network/i.test(err.message) ? "Not saved: no connection. Your text is kept on this device." : "Not saved: " + err.message);
+        if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = "Save"; }
+        return;
+      }
+      dropDraft();
       META = null;
       toast("Saved");
       location.hash = "#/note/" + saved.id;
     };
     $("ef").onsubmit = save;
-    $("cancel").onclick = () => { try { if (!id) localStorage.removeItem(DRAFT); } catch (e) { /* no storage */ } };
+    $("cancel").onclick = (e) => {
+      if (dirty && !confirm("Discard your changes?")) { e.preventDefault(); return; }
+      if (dirty) dropDraft();
+    };
     $("body").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") save(e); });
   }
 
@@ -282,6 +323,7 @@
     ]);
     const fgCounts = fgp.counts || {};
     const label = `${d.name} ${ch}`;
+    try { localStorage.setItem("bn-last", JSON.stringify({ book, ch, label, tab })); } catch (e) { /* no storage */ }
     const prev = ch > 1 ? `#/read/${book}/${ch - 1}?tab=${tab}` : book > 1 ? `#/read/${book - 1}/${Refs.chapters(book - 1)}?tab=${tab}` : "";
     const next = ch < d.chapters ? `#/read/${book}/${ch + 1}?tab=${tab}` : book < 66 ? `#/read/${book + 1}/1?tab=${tab}` : "";
     let body = "";
@@ -367,8 +409,22 @@
   async function openVerse(book, ch, v, name) {
     const label = v === 0 ? `${name} ${ch}` : `${name} ${ch}:${v}`;
     const $s = sheet(`<h2 style="margin-top:0">${esc(label)}</h2><div id="vnotes" class="muted small">Loading...</div>
-      <div class="row" style="margin-top:10px"><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note on ${esc(label)}</a>
+      <form id="quick" class="quick"><textarea id="quicktext" rows="3" placeholder="Quick note on ${esc(label)}"></textarea>
+        <div class="row"><button class="btn primary" id="quicksave">Save note</button><a class="btn" href="#/new?${qs({ passage: label })}">Full editor</a></div></form>
+      <div class="row" style="margin-top:10px">
       <a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a></div>`);
+    $s.querySelector("#quick").onsubmit = async (e) => {
+      e.preventDefault();
+      const body = $s.querySelector("#quicktext").value.trim(), b = $s.querySelector("#quicksave");
+      if (!body || b.disabled) return;
+      b.disabled = true;
+      try {
+        await api("/notes", { method: "POST", body: { passage: label, title: "", body, source: "Personal study", tags: "" } });
+        META = null; toast("Saved"); $s.hidden = true;
+        const vn = document.querySelector(`.vnum[data-v="${v}"]`);
+        if (vn) { const c = vn.querySelector(".vn:not(.fg)"); if (c) c.textContent = +c.textContent + 1; else vn.insertAdjacentHTML("beforeend", '<span class="vn" title="Your notes">1</span>'); }
+      } catch (err) { b.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
+    };
     const [data, fgv, cv] = await Promise.all([
       api("/notes?" + qs({ q: label })),
       api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`).catch(() => ({ pages: [] })),
@@ -595,6 +651,7 @@
     const params = new URLSearchParams(query || "");
     const parts = p.split("/").filter(Boolean);
     window.scrollTo(0, 0);
+    SEQ++;
     try {
       if (!parts.length || parts[0] === "search") return await viewSearch(params);
       if (parts[0] === "note") return await viewNote(+parts[1]);
@@ -609,7 +666,7 @@
       if (parts[0] === "fg") return await viewFG(params);
       $app.innerHTML = `<div class="empty">Page not found. <a href="#/">Home</a></div>`;
     } catch (e) {
-      if (e.message !== "signed out") $app.innerHTML = `<div class="empty">${esc(e.message)}. <a href="#/">Home</a></div>`;
+      if (e.message !== "signed out" && e.message !== "stale") $app.innerHTML = `<div class="empty">${esc(e.message)}. <a href="#/">Home</a></div>`;
     }
   }
 

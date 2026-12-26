@@ -1,7 +1,6 @@
 // Field Guide connection: loads the owner's evangelism site content (github.com/noah-austin/Evangelism)
 // and files every Answer, Conviction, gospel step and Reason to Believe under the verses it cites.
 // The Field Guide stays the one place this content is edited; Darash only reads it.
-const vm = require("vm");
 const Refs = require("./public/refs.js");
 
 const REPO_RAW = process.env.FIELD_GUIDE_RAW || "https://raw.githubusercontent.com/noah-austin/Evangelism/main/";
@@ -25,13 +24,36 @@ async function fetchText(url) {
   return res.text();
 }
 
-// The data files assign to window.DATA; run them in an empty sandbox (no require, no process).
+// The data files assign to window.DATA. They are evaluated in a separate Node process with an empty
+// environment and the permission model on (no file system, no child processes), so a bad push to the
+// Field Guide repo can't read this server's secrets.
+const { spawn } = require("child_process");
+const [MAJOR, MINOR] = process.versions.node.split(".").map(Number);
+const PERM_FLAG = MAJOR > 23 || (MAJOR === 23 && MINOR >= 5) ? "--permission" : "--experimental-permission";
+const CHILD = `
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (d) => (input += d));
+process.stdin.on("end", () => {
+    const ctx = {}; ctx.window = ctx; vm.createContext(ctx);
+  for (const [name, code] of JSON.parse(input)) vm.runInContext(code, ctx, { filename: name + ".js", timeout: 2000 });
+  process.stdout.write(JSON.stringify(ctx.DATA || {}));
+});`;
 function evaluate(sources) {
-  const ctx = {};
-  ctx.window = ctx;
-  vm.createContext(ctx);
-  for (const [name, code] of sources) vm.runInContext(code, ctx, { filename: name + ".js", timeout: 2000 });
-  return JSON.parse(JSON.stringify(ctx.DATA || {}));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [PERM_FLAG, "--no-warnings", "-e", CHILD], { env: {}, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "", err = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error("Field Guide data failed to load: " + err.split("\n").slice(0, 3).join(" ")));
+      try { resolve(JSON.parse(out)); } catch (e) { reject(e); }
+    });
+    child.stdin.end(JSON.stringify(sources));
+  });
 }
 
 // Every [[Ref]] in any text field, plus "verses" arrays, anywhere inside an item.
@@ -75,7 +97,7 @@ function build(data) {
 async function load() {
   try {
     const sources = await Promise.all(FILES.map(async (f) => [f, await fetchText(`${REPO_RAW}data/${f}.js`)]));
-    const data = evaluate(sources);
+    const data = await evaluate(sources);
     state = { data, loadedAt: new Date(), error: null, ...build(data) };
     console.log(`Field Guide loaded: ${state.items.size} pages, ${state.refIndex.length} verse links`);
   } catch (e) {
