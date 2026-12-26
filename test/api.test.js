@@ -33,5 +33,19 @@ const call = async (p, o = {}) => {
   assert.strictEqual((await call("/notes/" + a.id, { method: "DELETE" })).status, 200);
   assert.strictEqual((await call("/notes/" + a.id)).status, 404);
   for (const id of b.ids) await call("/notes/" + id, { method: "DELETE" });
+
+  // Bare "8:3" in the body is filed under the main passage's book; the notes library sees it.
+  const bare = (await call("/notes", { method: "POST", body: { passage: "Mark 1:40", body: "Compare 8:3 and Luke 5:13." } })).data;
+  assert.ok(bare.refs.some((r) => !r.main && r.book === 41 && r.ch === 8 && r.vs === 3), "bare ref filed in Mark");
+  const ov = (await call("/notes-overview")).data;
+  assert.ok(ov.books.some((x) => x.book === 41 && x.filed >= 1));
+  const bn = (await call("/book/41/notes")).data;
+  assert.ok(bn.notes.some((n) => n.id === bare.id && n.at.main && n.at.ch === 1));
+  // Reading data carries word links; comparison reports its state without a key.
+  const rd = (await call("/read/43/3")).data;
+  assert.ok(rd.words && rd.words.verses["16"].length > 5, "word links for John 3:16");
+  const cmp = (await call("/compare/43/3/16")).data;
+  assert.strictEqual(typeof cmp.enabled, "boolean");
+  await call("/notes/" + bare.id, { method: "DELETE" });
   console.log("api ok");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -6,8 +6,12 @@
   `node test/refs.test.js`, then call `POST /api/reindex` on the live app so stored references are recomputed.
 - Adding notes for Noah (e.g. transcribed photos of his handwritten Bible notes): use `POST /api/notes/bulk`
   with one note per passage. Put the main verses in `passage`, keep his wording, and set `source` and `tags`.
-- No emojis or decorative symbols anywhere. Visual style matches his Evangelism site: cream background,
-  navy top bar, gold accents.
+- No emojis or decorative symbols anywhere; icons are inline SVG line drawings (`ICONS` in public/app.js).
+- Visual style (Dec 2026 redesign, modeled on the feel of Olive Tree and VerseMate): reading first. Paper
+  background, Literata serif for Scripture and notes, Inter for the interface, gold for notes, teal for links and
+  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Notes, Search, Guide), and
+  one panel (`openPanel`) that slides up on phones and docks right on wide screens. Avoid boxed, blocky layouts:
+  use lists with hairline rules (`.list .item`) rather than cards. Themes: paper, sepia, night, auto.
 - Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).
 - Field Guide connection (`fieldguide.js`): Darash reads the Evangelism repo's data files from raw.githubusercontent.com
   every 30 minutes and files Answers, Convictions, gospel paths and Reasons to Believe under the verses they cite.
@@ -18,3 +22,10 @@
   Library page, POST /api/library/import/:slug). Commentaries the user owns (MacArthur, BKC, etc.) are added through
   PUT /api/commentaries/:slug and POST /api/commentaries/:slug/entries. Their text is copyrighted: it lives only in
   the database, never in this repo.
+- Tap-a-word: `align/{book}.json.gz` maps each English word of the BSB text to its Greek/Hebrew word
+  (built from the public-domain BSB translation tables by `tools/build_align.py`; check with
+  `node tools/verify_align.js`). Rebuild it whenever `english/` or `lang/` is rebuilt.
+- Commentary comparison (`compare.js`): the verse panel's Compare tab shows each commentary side by side; with
+  `ANTHROPIC_API_KEY` set on Railway it also asks Claude for where they agree and differ, cached per verse in
+  `commentary_compare` (redone when the commentaries change). `COMPARE_MODEL` overrides the model.
+- Bare references in a note body ("8:3") are filed under the book of the note's main passage (`Refs.extractIn`).

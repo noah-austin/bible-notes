@@ -67,6 +67,12 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS commentary_entries_bc_idx ON commentary_entries (book, chapter);
     CREATE INDEX IF NOT EXISTS commentary_entries_c_idx ON commentary_entries (commentary_id, book, chapter);
     CREATE INDEX IF NOT EXISTS commentary_entries_search_idx ON commentary_entries USING gin (search);
+    CREATE TABLE IF NOT EXISTS commentary_compare (
+      book smallint NOT NULL, chapter smallint NOT NULL, vs smallint NOT NULL,
+      input_hash text NOT NULL, result jsonb NOT NULL, model text NOT NULL DEFAULT '',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (book, chapter, vs)
+    );
   `);
 }
 
@@ -74,7 +80,7 @@ async function migrate() {
 function refsFor(n) {
   const main = Refs.extract(n.passage);
   const keys = new Set(main.map((r) => [r.book, r.ch, r.vs, r.ve].join(".")));
-  const rest = Refs.extract(n.title + "\n" + n.body).filter((r) => !keys.has([r.book, r.ch, r.vs, r.ve].join(".")));
+  const rest = Refs.extractIn(n.title + "\n" + n.body, main[0] && main[0].book).filter((r) => !keys.has([r.book, r.ch, r.vs, r.ve].join(".")));
   return main.map((r) => ({ ...r, main: true })).concat(rest.map((r) => ({ ...r, main: false })));
 }
 
@@ -212,6 +218,41 @@ async function byText(q, opts = {}) {
      ${where.length ? "AND " + where.join(" AND ") : ""}
      ORDER BY score DESC, n.updated_at DESC LIMIT 200`, params);
   return rows;
+}
+
+// The notes library at a glance: per book, notes filed there (main passage) and notes that only mention it;
+// per source; total.
+async function overview() {
+  const [{ rows: books }, { rows: sources }, { rows: [t] }] = await Promise.all([
+    pool.query(`SELECT book, count(DISTINCT note_id) FILTER (WHERE main)::int AS filed,
+                       count(DISTINCT note_id) FILTER (WHERE NOT main)::int AS mentioned
+                FROM note_refs GROUP BY book ORDER BY book`),
+    pool.query("SELECT source, count(*)::int AS n, max(updated_at) AS last FROM notes GROUP BY source ORDER BY n DESC"),
+    pool.query("SELECT count(*)::int AS total, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM note_refs r WHERE r.note_id = notes.id))::int AS unfiled FROM notes"),
+  ]);
+  return { total: t.total, unfiled: t.unfiled, books, sources };
+}
+
+// All notes filed in a book, in Bible order (by the first verse of their main passage).
+async function bookNotes(book) {
+  const { rows } = await pool.query(
+    `SELECT ${NOTE_COLS}, f.chapter AS at_ch, f.vs AS at_vs, f.ve AS at_ve, f.main AS at_main
+     FROM notes n
+     JOIN LATERAL (SELECT r.chapter, r.vs, r.ve, r.main FROM note_refs r WHERE r.note_id = n.id AND r.book = $1
+                   ORDER BY r.main DESC, r.chapter, r.vs NULLS FIRST LIMIT 1) f ON true
+     ORDER BY f.main DESC, f.chapter, f.vs NULLS FIRST, n.updated_at DESC`, [book]);
+  return rows;
+}
+
+async function getCompare(book, ch, vs) {
+  const { rows } = await pool.query("SELECT * FROM commentary_compare WHERE book = $1 AND chapter = $2 AND vs = $3", [book, ch, vs]);
+  return rows[0] || null;
+}
+async function saveCompare(book, ch, vs, hash, result, model) {
+  await pool.query(
+    `INSERT INTO commentary_compare (book, chapter, vs, input_hash, result, model) VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (book, chapter, vs) DO UPDATE SET input_hash = $4, result = $5, model = $6, created_at = now()`,
+    [book, ch, vs, hash, JSON.stringify(result), model]);
 }
 
 // Every filed reference of the given notes (for key verses and connections).
@@ -369,14 +410,14 @@ async function commentaryFor(book, ch, vs, ve) {
     cond += " AND (e.vs IS NULL OR (e.vs <= $4 AND coalesce(e.ve, e.vs) >= $3))";
   }
   const { rows } = await pool.query(
-    `SELECT c.slug, c.title, c.author, c.short, c.sort, e.id, e.chapter, e.vs, e.ve, e.chapter_end, e.heading, e.body
+    `SELECT c.slug, c.title, c.author, c.short, c.tradition, c.sort, e.id, e.chapter, e.vs, e.ve, e.chapter_end, e.heading, e.body
      FROM commentary_entries e JOIN commentaries c ON c.id = e.commentary_id
      WHERE ${cond}
      ORDER BY c.sort, c.title, e.chapter, e.vs NULLS FIRST, e.id`, params);
   const out = [];
   for (const r of rows) {
     let g = out[out.length - 1];
-    if (!g || g.slug !== r.slug) out.push((g = { slug: r.slug, title: r.title, author: r.author, short: r.short, entries: [] }));
+    if (!g || g.slug !== r.slug) out.push((g = { slug: r.slug, title: r.title, author: r.author, short: r.short, tradition: r.tradition, entries: [] }));
     g.entries.push({ id: r.id, chapter: r.chapter, vs: r.vs, ve: r.ve, chapter_end: r.chapter_end, heading: r.heading, body: r.body });
   }
   return out;
@@ -410,4 +451,4 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
-module.exports = { refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
+module.exports = { overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };

@@ -8,6 +8,8 @@ const lang = require("./lang");
 const fg = require("./fieldguide");
 const importer = require("./commentary_import");
 const english = require("./english");
+const compare = require("./compare");
+const align = require("./align");
 const Refs = require("./public/refs.js");
 
 const PORT = process.env.PORT || 3000;
@@ -142,7 +144,12 @@ app.get("/api/book/:book", wrap(async (req, res) => {
 }));
 // ---- Original languages ----
 // ---- Reading and connections ----
-const snip = (t, n = 180) => { const s = String(t || "").replace(/[#>*_-]+\s/g, "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s; };
+// Plain-text preview of a note: headings dropped, list/quote markers and **bold** marks removed.
+const snip = (t, n = 180) => {
+  const s = String(t || "").split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*(?:[-*>]|\d+\.)\s+/, ""))
+    .join(" ").replace(/\*\*?|__?/g, "").replace(/\s+/g, " ").trim();
+  return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
+};
 const lite = (n) => ({ id: n.id, title: n.title, passage: n.passage, source: n.source, tags: n.tags, updated_at: n.updated_at, snippet: snip(n.body) });
 
 // The verses a topic keeps coming back to: cited by your matching notes (weighted) and matching Field Guide pages.
@@ -173,7 +180,7 @@ app.get("/api/read/:book/:ch", wrap(async (req, res) => {
   }
   res.json({
     book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: { name: english.NAME, short: english.SHORT },
-    items: english.chapter(b, c) || [], notes: notes.map(lite), byVerse,
+    items: english.chapter(b, c) || [], notes: notes.map(lite), byVerse, words: align.chapter(b, c),
     fieldGuide: fg.forPassage(b, c, null, null), fgCounts: fg.verseCounts(b, c),
   });
 }));
@@ -196,6 +203,51 @@ app.get("/api/notes/:id/connected", wrap(async (req, res) => {
     fieldGuide: pages, fieldGuideTopic: c.note.title || c.note.tags.length ? topical : [],
     passageText: main[0] && main[0].vs ? { label: Refs.format(main[0]), text: english.verses(main[0].book, main[0].ch, main[0].vs, main[0].ve && main[0].ve < 200 ? main[0].ve : null) } : null,
   });
+}));
+
+// ---- Notes library ----
+app.get("/api/notes-overview", wrap(async (req, res) => {
+  const o = await db.overview();
+  res.json({ ...o, books: o.books.map((b) => ({ ...b, name: Refs.name(b.book) })), tags: await db.tags() });
+}));
+app.get("/api/book/:book/notes", wrap(async (req, res) => {
+  const b = +req.params.book;
+  if (!(b >= 1 && b <= 66)) return res.status(404).json({ error: "No such book." });
+  const rows = await db.bookNotes(b);
+  res.json({ book: b, name: Refs.name(b), notes: rows.map((n) => ({ ...lite(n), refs: n.refs, at: { ch: n.at_ch, vs: n.at_vs, ve: n.at_ve, main: n.at_main } })) });
+}));
+
+// ---- Commentary comparison (needs ANTHROPIC_API_KEY) ----
+async function compareInput(b, c, v) {
+  const groups = (await db.commentaryFor(b, c, v, v))
+    .filter((g) => g.slug !== "tsk")
+    .map((g) => ({ ...g, entries: g.entries.filter((e) => e.vs != null) }))
+    .filter((g) => g.entries.length);
+  return { groups, hash: compare.hashOf(groups) };
+}
+app.get("/api/compare/:book/:ch/:v", wrap(async (req, res) => {
+  const b = +req.params.book, c = +req.params.ch, v = +req.params.v;
+  const [cached, input] = await Promise.all([db.getCompare(b, c, v), compareInput(b, c, v)]);
+  res.json({
+    enabled: compare.enabled(), commentaries: input.groups.length,
+    result: cached ? cached.result : null, stale: !!cached && cached.input_hash !== input.hash,
+  });
+}));
+const comparing = new Map();
+app.post("/api/compare/:book/:ch/:v", wrap(async (req, res) => {
+  const b = +req.params.book, c = +req.params.ch, v = +req.params.v;
+  if (!compare.enabled()) return res.status(400).json({ error: "Comparison isn't set up (no ANTHROPIC_API_KEY)." });
+  const { groups, hash } = await compareInput(b, c, v);
+  if (groups.length < 2) return res.status(400).json({ error: "Import at least two commentaries to compare." });
+  const key = [b, c, v].join(".");
+  if (!comparing.has(key)) {
+    const label = Refs.format({ book: b, ch: c, vs: v });
+    comparing.set(key, compare.generate({ label, verseText: english.verses(b, c, v), groups })
+      .then(async (out) => { await db.saveCompare(b, c, v, hash, out.result, out.model); return out.result; })
+      .finally(() => comparing.delete(key)));
+  }
+  try { res.json({ result: await comparing.get(key) }); }
+  catch (e) { console.error("compare:", e.message); res.status(502).json({ error: e.message || "Comparison failed." }); }
 }));
 
 // ---- Commentary library ----

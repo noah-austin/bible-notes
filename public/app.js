@@ -1,22 +1,36 @@
-// Darash front end: a small hash-routed single page app.
+// Darash front end: a small hash-routed single page app, reading first.
+// Chrome: a top bar (passage picker, reading settings) and a tab bar (Read, Notes, Search, Guide).
+// One panel slides up on phones and docks on the right on wide screens: verse study, word study,
+// the passage picker and settings all open in it.
 (function () {
   const $app = document.getElementById("app");
+  const $top = document.getElementById("top");
+  const $tabs = document.getElementById("tabbar");
+  const $panel = document.getElementById("panel");
+  const $scrim = document.getElementById("scrim");
   let META = null;
   let SEQ = 0; // bumped on every navigation; a page load that finishes after you've moved on is dropped
+  let RD = null; // the chapter on screen: { book, ch, name, ...reading data }
 
-  // ---- helpers ----
+  // ---------- helpers ----------
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const qs = (o) => Object.entries(o).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
   const date = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   const gateway = (label) => "https://www.biblegateway.com/passage/?search=" + encodeURIComponent(label) + "&version=NASB1995";
   const refLabel = (r) => Refs.format({ book: r.book, ch: r.ch, vs: r.vs, ve: r.ve });
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* no storage */ } };
+  const forget = (k) => { try { localStorage.removeItem(k); } catch (e) { /* no storage */ } };
+  const dots = (parts) => parts.filter(Boolean).join('<span class="dot"></span>');
 
   function toast(msg) {
+    document.querySelectorAll(".toast").forEach((t) => t.remove());
     const t = document.createElement("div");
     t.className = "toast";
     t.textContent = msg;
     document.body.appendChild(t);
-    setTimeout(() => t.remove(), 2200);
+    setTimeout(() => t.remove(), 2400);
   }
 
   async function api(path, opts = {}) {
@@ -29,14 +43,99 @@
     });
     if (res.status === 401 && path !== "/login") { showLogin(); throw new Error("signed out"); }
     const data = await res.json().catch(() => ({}));
-    if (!opts.method && my !== SEQ) throw new Error("stale");
+    if (!opts.method && !opts.any && my !== SEQ) throw new Error("stale");
     if (!res.ok) throw new Error(data.error || "Request failed");
     return data;
   }
+  const cache = new Map();
+  const cached = (path) => { if (!cache.has(path)) cache.set(path, api(path, { any: true }).catch((e) => { cache.delete(path); throw e; })); return cache.get(path); };
 
+  // ---------- icons (line drawings) ----------
+  const ICONS = {
+    book: '<path d="M3 5.5c3-1.4 6-1.2 9 .8 3-2 6-2.2 9-.8V19c-3-1.4-6-1.2-9 .8-3-2-6-2.2-9-.8z"/><path d="M12 6.3v13.5"/>',
+    note: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
+    guide: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    down: '<path d="m7 10 5 5 5-5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    ext: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+    tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8 8z"/><circle cx="8" cy="8.5" r="1.3"/>',
+    pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    layers: '<path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
+    grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.8 3.8-5.5 7-5.5s6 1.7 7 5.5"/>',
+  };
+  const icon = (n, cls) => `<svg class="i ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
+  // ---------- reading settings ----------
+  let SET = { theme: "auto", size: 1.14, inline: false, ...load("bn-set", {}) };
+  const darkQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+  function applySettings() {
+    const t = SET.theme === "auto" ? (darkQ && darkQ.matches ? "night" : "paper") : SET.theme;
+    document.documentElement.dataset.theme = t;
+    document.documentElement.style.setProperty("--read-size", SET.size + "rem");
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#fbf8f2";
+    save("bn-set", SET);
+  }
+  if (darkQ && darkQ.addEventListener) darkQ.addEventListener("change", () => SET.theme === "auto" && applySettings());
+
+  // ---------- chrome ----------
+  const lastRead = () => load("bn-last", null);
+  const readHref = () => { const l = lastRead(); return l ? `#/read/${l.book}/${l.ch}` : "#/read/43/1"; };
+  function chrome(tab, top = {}) {
+    document.body.classList.remove("signed-out");
+    const TABS = [["read", "Read", "book", readHref()], ["notes", "Notes", "note", "#/notes"], ["search", "Search", "search", "#/"], ["fg", "Guide", "guide", "#/fg"]];
+    $tabs.innerHTML = TABS.map(([id, label, ic, href]) => `<a href="${href}" class="${id === tab ? "on" : ""}">${icon(ic)}<span>${label}</span></a>`).join("");
+    $top.innerHTML = `<div class="slot">${top.left || ""}</div><div class="mid">${top.mid || ""}</div><div class="slot r">${top.right || ""}</div>`;
+    $app.className = "wrap" + (top.read ? " read" : "");
+  }
+  const backBtn = (fallback) => `<button class="icon-btn" data-act="back" data-fallback="${esc(fallback || "#/")}" aria-label="Back">${icon("left")}</button>`;
+  const newBtn = (passage) => `<a class="icon-btn" href="#/new${passage ? "?" + qs({ passage }) : ""}" aria-label="New note">${icon("plus")}</a>`;
+  $top.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    if (b.dataset.act === "back") { if (history.length > 1 && document.referrer !== location.href) history.back(); else location.hash = b.dataset.fallback; }
+    if (b.dataset.act === "picker") openPicker(RD ? RD.book : 0, RD ? RD.ch : 0);
+    if (b.dataset.act === "settings") openSettings();
+  });
+
+  // ---------- panel ----------
+  let onPanelClose = null;
+  function openPanel(html, opts = {}) {
+    if (onPanelClose) { const f = onPanelClose; onPanelClose = null; f(); }
+    $panel.className = "panel" + (opts.short ? " short" : "") + ($panel.hidden ? "" : " show");
+    $panel.innerHTML = `<div class="grip"></div>${html}`;
+    if ($panel.hidden) {
+      $panel.hidden = false; $scrim.hidden = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => { $panel.classList.add("show"); $scrim.classList.add("show"); }));
+    }
+    document.body.classList.add("panel-open");
+    onPanelClose = opts.onClose || null;
+    return $panel;
+  }
+  function closePanel() {
+    if ($panel.hidden) return;
+    $panel.classList.remove("show"); $scrim.classList.remove("show");
+    document.body.classList.remove("panel-open");
+    setTimeout(() => { if (!$panel.classList.contains("show")) { $panel.hidden = true; $scrim.hidden = true; $panel.innerHTML = ""; } }, 280);
+    if (onPanelClose) { const f = onPanelClose; onPanelClose = null; f(); }
+  }
+  const panelHead = (title, extra) => `<div class="ph"><div class="ttl">${title}</div><div class="row" style="gap:0;flex-wrap:nowrap">${extra || ""}<button class="icon-btn" data-close aria-label="Close">${icon("x")}</button></div></div>`;
+  $scrim.onclick = closePanel;
+  $panel.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closePanel(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+  (() => { // drag the grip or header down to close (phones)
+    let y0 = null;
+    $panel.addEventListener("touchstart", (e) => { y0 = e.target.closest(".grip,.ph") ? e.touches[0].clientY : null; }, { passive: true });
+    $panel.addEventListener("touchend", (e) => { if (y0 != null && e.changedTouches[0].clientY - y0 > 60) closePanel(); y0 = null; });
+  })();
+
+  // ---------- text rendering ----------
   // Light formatting: paragraphs, "- " bullets, "# " headings, "> " quotes, **bold**, *italic*, linked references.
   function render(text) {
-    const inline = (s) => Refs.linkify(esc(s), (all, r) => `<a class="ref" href="#/search?${qs({ q: Refs.format(r) })}">${all}</a>`)
+    const inline = (s) => Refs.linkify(esc(s), (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch || 1}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`)
       .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>");
     const out = [];
     let list = null, para = [];
@@ -60,37 +159,42 @@
   }
 
   function snippet(n, q) {
+    if (n.body == null) return esc(n.snippet || "");
     const text = String(n.body || "").split(/\r?\n/).map((l) => l.trim().replace(/^(#{1,3}|[-*]|>)\s+/, ""))
       .join(" ").replace(/\*\*?/g, "").replace(/\s+/g, " ").trim();
     let i = 0;
     const words = String(q || "").toLowerCase().split(/\s+/).filter((w) => w.length > 2);
     for (const w of words) { const j = text.toLowerCase().indexOf(w); if (j >= 0) { i = Math.max(0, j - 60); break; } }
-    let s = esc(text.slice(i, i + 200)) + (text.length > i + 200 ? "..." : "");
+    let s = esc(text.slice(i, i + 220)) + (text.length > i + 220 ? "..." : "");
     if (i > 0) s = "..." + s;
     if (words.length) s = s.replace(new RegExp("(" + words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>");
     return s;
   }
 
-  function card(n, q) {
+  // One note in a list. "at" overrides the gold passage label (e.g. "6:1-4" inside a book list).
+  function noteItem(n, q, at) {
     const main = (n.refs || []).filter((r) => r.main).map(refLabel);
-    const title = n.title || main[0] || "(untitled)";
-    return `<a class="card" href="#/note/${n.id}">
-      <div class="card-title">${esc(title)}</div>
-      <div class="card-meta">${esc([n.passage && n.passage !== title ? n.passage : "", n.source, date(n.updated_at)].filter(Boolean).join("  |  "))}</div>
-      <div class="card-snip">${snippet(n, q)}</div>
-    </a>`;
+    const title = n.title || n.passage || main[0] || "Untitled note";
+    const where = at || (n.passage && n.passage !== title ? n.passage : "");
+    const s = snippet(n, q);
+    return `<a class="item" href="#/note/${n.id}"><div class="t">${esc(title)}</div>
+      <div class="m">${dots([where ? `<span class="on">${esc(where)}</span>` : "", esc(n.source), esc(date(n.updated_at))])}</div>
+      ${s ? `<div class="s">${s}</div>` : ""}</a>`;
   }
 
-  function setNav(which) {
-    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === which));
+  async function meta() {
+    if (!META) META = await api("/meta", { any: true });
+    return META;
   }
 
-  // ---- views ----
+  // ---------- sign in ----------
   function showLogin() {
-    setNav("");
-    $app.innerHTML = `<form class="login card" id="login">
-      <h1>Darash</h1>
-      <div class="field"><label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password" autofocus></div>
+    closePanel();
+    document.body.classList.add("signed-out");
+    $app.className = "wrap";
+    $app.innerHTML = `<form class="login" id="login">
+      <div class="mark">Darash</div><p class="tag">Seek, study, write it down.</p>
+      <div class="field"><input type="password" id="pw" placeholder="Password" autocomplete="current-password" autofocus></div>
       <div class="err" id="err"></div>
       <button class="btn primary" type="submit">Sign in</button>
     </form>`;
@@ -104,109 +208,111 @@
     };
   }
 
-  async function meta() {
-    if (!META) META = await api("/meta");
-    return META;
-  }
-
+  // ---------- home and search ----------
   async function viewSearch(params) {
-    setNav("");
-    const m = await meta();
     const q = params.get("q") || "", source = params.get("source") || "", tag = params.get("tag") || "";
+    const filtering = q || source || tag;
+    chrome("search", { mid: filtering ? "Search" : '<span style="font-family:var(--serif);font-size:1.15rem">Darash</span>', right: newBtn() });
+    const m = await meta();
     const link = (o) => "#/search?" + qs({ q, source, tag, ...o });
     $app.innerHTML = `
-      <form class="search" id="sf"><input type="search" id="q" placeholder="Search a verse (Rom 8:28) or a word" value="${esc(q)}" autocomplete="off" enterkeyhint="search"><button class="btn primary">Search</button></form>
-      <div class="chips">${m.sources.map((s) => `<a class="chip ${s === source ? "on" : ""}" href="${link({ source: s === source ? "" : s })}">${esc(s)}</a>`).join("")}</div>
-      ${m.tags.length ? `<div class="chips">${m.tags.slice(0, 16).map((t) => `<a class="chip ${t.tag === tag ? "on" : ""}" href="${link({ tag: t.tag === tag ? "" : t.tag })}">#${esc(t.tag)}</a>`).join("")}</div>` : ""}
-      <div id="results"><p class="muted">Loading...</p></div>`;
+      <form class="searchbar" id="sf">${icon("search", "sm")}<input type="search" id="q" placeholder="Verse or topic: Rom 8:28, assurance" value="${esc(q)}" autocomplete="off" enterkeyhint="search"></form>
+      ${filtering ? `<div class="chips">${source ? `<a class="chip on" href="${link({ source: "" })}">${esc(source)} ${icon("x", "sm")}</a>` : ""}${tag ? `<a class="chip on" href="${link({ tag: "" })}">#${esc(tag)} ${icon("x", "sm")}</a>` : ""}</div>` : ""}
+      <div id="results"><p class="muted small">Loading...</p></div>`;
     document.getElementById("sf").onsubmit = (e) => {
       e.preventDefault();
-      location.hash = "#/search?" + qs({ q: document.getElementById("q").value.trim(), source, tag });
+      const v = document.getElementById("q").value.trim();
+      location.hash = v || source || tag ? "#/search?" + qs({ q: v, source, tag }) : "#/";
     };
     const data = await api("/notes?" + qs({ q, source, tag }));
     const $r = document.getElementById("results");
+    if (data.kind === "recent" && !source && !tag) {
+      const last = lastRead();
+      $r.innerHTML = (last ? `<a class="continue" href="#/read/${last.book}/${last.ch}"><div><div class="eyebrow">Continue reading</div><div class="ref">${esc(last.label)}</div></div>${icon("right")}</a>` : "")
+        + `<div class="quick-links">
+            <a href="#/books">${icon("grid")}Books</a><a href="#/notes">${icon("note")}Notes library</a>
+            <a href="#/library">${icon("layers")}Commentaries</a><a href="#/fg">${icon("guide")}Field Guide</a></div>`
+        + `<div class="group-h"><h2 style="margin:0">Recent notes</h2><a href="#/notes?by=recent">See all</a></div>`
+        + (data.notes.length ? `<div class="list">${data.notes.slice(0, 8).map((n) => noteItem(n)).join("")}</div>` : `<div class="empty">No notes yet. Tap a verse while reading to write your first one.</div>`)
+        + (m.tags.length ? `<h2>Topics</h2><div class="chips">${m.tags.slice(0, 18).map((t) => `<a class="chip" href="#/search?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : "")
+        + `<p class="attr row"><a href="/api/export.md">Export notes (Markdown)</a><span class="dot"></span><a href="/api/export.json">Backup (JSON)</a><span class="dot"></span><button class="linkish" id="signout" style="font-size:inherit">Sign out</button></p>`;
+      const so = document.getElementById("signout");
+      so.onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); showLogin(); };
+      return;
+    }
     let head = "";
     if (data.kind === "ref") {
       const r = data.ref;
-      const readLink = r.ch ? `<a class="btn" href="#/read/${r.book}/${r.ch}">Open chapter</a>` : `<a class="btn" href="#/book/${r.book}">Open book</a>`;
-      head = `<div class="row" style="justify-content:space-between;margin:6px 0 10px">
-        <h2 style="margin:0">${esc(data.label)}</h2>
-        <div class="row">${readLink}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></div></div>`;
-    } else if (data.kind === "recent") {
-      let last = null;
-      try { last = JSON.parse(localStorage.getItem("bn-last") || "null"); } catch (e) { /* no storage */ }
-      head = (last && !source && !tag ? `<a class="card continue" href="#/read/${last.book}/${last.ch}${last.tab && last.tab !== "read" ? "?tab=" + last.tab : ""}"><div class="card-meta">Continue where you left off</div><div class="card-title">${esc(last.label)}</div></a>` : "")
-        + `<h2>Recent notes</h2>`;
-    }
-    else {
+      head = `<div class="group-h" style="margin-top:6px"><b>${esc(data.label)}</b>
+        <span class="row">${r.ch ? `<a class="btn" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Read</a>` : `<a class="btn" href="#/book/${r.book}">Chapters</a>`}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></span></div>`;
+    } else if (data.kind === "text") {
       const kv = data.keyVerses || [], fgN = (data.fieldGuide || []).length, cN = (data.commentary || []).length;
-      const parts = [`${data.notes.length} note${data.notes.length === 1 ? "" : "s"}`];
-      if (fgN) parts.push(`${fgN} Field Guide page${fgN === 1 ? "" : "s"}`);
-      if (kv.length) parts.push(`${kv.length} key verse${kv.length === 1 ? "" : "s"}`);
-      if (cN) parts.push(`${cN} commentary entr${cN === 1 ? "y" : "ies"}`);
-      head = `<h2 class="topic-head">${esc(q)}</h2><p class="muted small">${parts.join(", ")}</p>`
-        + (kv.length ? `<h2 class="kv-head">Key verses</h2><div class="kv">${kv.map((k) => `<a class="kv-row" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><span class="kv-ref">${esc(k.label)}</span>${k.text ? `<span class="kv-text">${esc(k.text)}</span>` : ""}<span class="kv-why">${[k.notes ? `${k.notes} note${k.notes === 1 ? "" : "s"}` : "", k.fg ? `${k.fg} Field Guide` : ""].filter(Boolean).join(", ")}</span></a>`).join("")}</div>` : "")
-        + (data.notes.length ? `<h2>Your notes</h2>` : "");
+      head = `<h1 style="margin-top:4px">${esc(q)}</h1><p class="muted small">${[plural(data.notes.length, "note"), fgN ? plural(fgN, "Field Guide page") : "", kv.length ? plural(kv.length, "key verse") : "", cN ? plural(cN, "commentary entry", "commentary entries") : ""].filter(Boolean).join(", ")}</p>`
+        + (kv.length ? `<h2>Key verses</h2><div class="list">${kv.map((k) => `<a class="item" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><div class="t" style="color:var(--gold)">${esc(k.label)}</div>${k.text ? `<div class="s" style="-webkit-line-clamp:3">${esc(k.text)}</div>` : ""}<div class="m">${dots([k.notes ? plural(k.notes, "note") : "", k.fg ? `<span class="k">${k.fg} Field Guide</span>` : ""])}</div></a>`).join("")}</div>` : "");
     }
     const comHits = (data.commentary || []).map((c) => {
       const ref = `${Refs.name(c.book)} ${c.chapter}${c.vs ? ":" + c.vs + (c.ve && c.ve !== c.vs ? "-" + c.ve : "") : ""}`;
       const snip = esc(c.snippet || "").replace(/&lt;&lt;/g, "<mark>").replace(/&gt;&gt;/g, "</mark>");
-      return `<a class="card" href="#/read/${c.book}/${c.chapter}?tab=commentary&c=${encodeURIComponent(c.slug)}${c.vs ? "&v=" + c.vs : ""}">
-        <div class="card-meta com-range">${esc(c.short || c.title)}</div><div class="card-title">${esc(ref)}</div><div class="card-snip">${snip}</div></a>`;
+      return `<a class="item" href="#/read/${c.book}/${c.chapter}?tab=commentary&c=${encodeURIComponent(c.slug)}${c.vs ? "&v=" + c.vs : ""}">
+        <div class="t">${esc(ref)}</div><div class="m"><span class="k">${esc(c.short || c.title)}</span></div><div class="s">${snip}</div></a>`;
     }).join("");
-    const fgHtml = fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2 class="com-head">In your commentaries</h2>${comHits}` : "");
-    const foot = data.kind === "recent" && !source && !tag ? `<div class="row foot-links"><a href="/api/export.md">Export notes (Markdown)</a><a href="/api/export.json">Export (JSON backup)</a><button class="linkish" id="signout">Sign out</button></div>` : "";
-    $r.innerHTML = head + (data.notes.length ? data.notes.map((n) => card(n, data.kind === "text" ? q : "")).join("")
-      : `<div class="empty">${data.kind === "recent" && !source && !tag ? 'No notes yet. Tap <b>New note</b> to write your first one.' : fgHtml ? "No notes yet." : "Nothing found."}</div>`) + fgHtml + foot;
-    const so = document.getElementById("signout");
-    if (so) so.onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); showLogin(); };
+    const notesHtml = data.notes.length ? `${data.kind === "text" || data.kind === "ref" ? "<h2>Your notes</h2>" : ""}<div class="list">${data.notes.map((n) => noteItem(n, data.kind === "text" ? q : "")).join("")}</div>` : "";
+    $r.innerHTML = head + (notesHtml || (fgList(data.fieldGuide) || comHits ? "" : `<div class="empty">Nothing found.</div>`))
+      + fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2>In your commentaries</h2><div class="list">${comHits}</div>` : "");
   }
 
+  // ---------- one note ----------
   async function viewNote(id) {
-    setNav("");
+    chrome("notes", { left: backBtn("#/notes"), right: `<a class="icon-btn" href="#/edit/${id}"><span class="lbl">Edit</span></a>` });
     const n = await api("/notes/" + id);
     const main = n.refs.filter((r) => r.main), other = n.refs.filter((r) => !r.main);
     const first = main[0] || other[0];
+    const chip = (r, cls) => `<a class="chip ${cls}" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${esc(refLabel(r))}</a>`;
     $app.innerHTML = `
-      <h1>${esc(n.title || (main[0] ? refLabel(main[0]) : "(untitled)"))}</h1>
-      ${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
-      <div class="card-meta">${esc(n.source)}  |  Updated ${esc(date(n.updated_at))}${n.tags.length ? "  |  " + n.tags.map((t) => `<a href="#/search?${qs({ tag: t })}">#${esc(t)}</a>`).join(" ") : ""}</div>
-      ${n.refs.length ? `<div class="chips" style="margin-top:10px">${main.concat(other).map((r) => `<a class="chip ${r.main ? "main" : "ref"}" href="#/search?${qs({ q: refLabel(r) })}">${esc(refLabel(r))}</a>`).join("")}</div>` : ""}
-      <div class="note-body card">${render(n.body) || '<p class="muted">(no text)</p>'}</div>
+      <div class="note-head">${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
+        <h1>${esc(n.title || (main[0] ? refLabel(main[0]) : "Untitled note"))}</h1>
+        <div class="m">${dots([`<a href="#/search?${qs({ source: n.source })}">${esc(n.source)}</a>`, esc(date(n.updated_at))])}</div></div>
+      <div id="ptext"></div>
+      <div class="note-body">${render(n.body) || '<p class="muted">(no text)</p>'}</div>
+      <div class="filed">
+        <span class="lbl">Filed under</span>${main.length ? `<div class="chips">${main.map((r) => chip(r, "main")).join("")}</div>` : `<div class="muted small">No main passage. Add one (Edit, Passage) to file this note under its verses.</div>`}
+        ${other.length ? `<span class="lbl">Also shows on</span><div class="chips">${other.map((r) => chip(r, "ref")).join("")}</div>` : ""}
+        ${n.tags.length ? `<span class="lbl">Topics</span><div class="chips">${n.tags.map((t) => `<a class="chip" href="#/search?${qs({ tag: t })}">${esc(t)}</a>`).join("")}</div>` : ""}
+      </div>
       <div class="row">
         <a class="btn primary" href="#/edit/${n.id}">Edit</a>
-        ${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}?tab=notes">Chapter notes</a><a class="btn" target="_blank" rel="noopener" href="${gateway(refLabel(first))}">Read (NASB 1995)</a>` : ""}
+        ${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}${first.vs ? "?v=" + first.vs : ""}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}
         <button class="btn danger" id="del">Delete</button>
       </div>
-      <div id="fgrel"></div><p class="muted small">Created ${esc(date(n.created_at))}</p>`;
+      <div id="conn"></div><p class="attr">Created ${esc(date(n.created_at))}</p>`;
     api(`/notes/${n.id}/connected`).then((c) => {
-      const el = document.getElementById("fgrel");
+      const el = document.getElementById("conn");
       if (!el) return;
+      if (c.passageText && c.passageText.text) document.getElementById("ptext").innerHTML = `<div class="passage-text">${esc(c.passageText.text)} <span class="faint tiny">BSB</span></div>`;
       let h = "";
-      if (c.passageText && c.passageText.text) h += `<div class="card passage-text"><div class="card-meta">${esc(c.passageText.label)} (BSB)</div><p class="verse-text">${esc(c.passageText.text)}</p></div>`;
-      if (c.sameVerses.length) h += `<h2>Other notes on these verses</h2>${c.sameVerses.map((x) => noteMini(x, x.on)).join("")}`;
+      if (c.sameVerses.length) h += `<h2>Other notes on these verses</h2><div class="list">${c.sameVerses.map((x) => noteItem(x, "", x.on)).join("")}</div>`;
       h += fgList(c.fieldGuide, "Field Guide on these verses");
       if (c.fieldGuideTopic && c.fieldGuideTopic.length) h += fgList(c.fieldGuideTopic, "Field Guide on this topic");
-      if (c.sameTags.length) h += `<h2>Same tags</h2>${c.sameTags.map((x) => noteMini(x, (x.shared || []).map((t) => "#" + t).join(" "))).join("")}`;
-      el.innerHTML = h ? `<div class="connected">${h}</div>` : "";
+      if (c.sameTags.length) h += `<h2>Same topics</h2><div class="list">${c.sameTags.map((x) => noteItem(x, "", (x.shared || []).join(", "))).join("")}</div>`;
+      el.innerHTML = h;
     }).catch(() => {});
     document.getElementById("del").onclick = async () => {
       if (!confirm("Delete this note? This cannot be undone.")) return;
       await api("/notes/" + n.id, { method: "DELETE" });
       META = null;
       toast("Note deleted");
-      location.hash = "#/";
+      location.hash = "#/notes";
     };
   }
 
+  // ---------- editor ----------
   async function viewEdit(id, params) {
-    setNav(id ? "" : "new");
+    chrome("notes", { left: `<a class="icon-btn" href="${id ? "#/note/" + id : "#/notes"}" id="cancel"><span class="lbl">Cancel</span></a>`, mid: id ? "Edit note" : "New note",
+      right: `<button class="icon-btn" id="topsave"><span class="lbl" style="color:var(--gold)">Save</span></button>` });
     const m = await meta();
     // Unsaved work is kept on this device (new notes and edits alike) until it is saved or discarded.
     const DRAFT = id ? "bn-draft-" + id : "bn-draft";
-    const readDraft = () => { try { return JSON.parse(localStorage.getItem(DRAFT) || "null"); } catch (e) { return null; } };
-    const dropDraft = () => { try { localStorage.removeItem(DRAFT); } catch (e) { /* no storage */ } };
-    const draft = readDraft();
+    const draft = load(DRAFT, null);
     const hasText = (d) => d && ((d.body || "").trim() || (d.title || "").trim());
     let n = id ? await api("/notes/" + id) : null;
     let banner = "";
@@ -221,288 +327,220 @@
     } else {
       n = hasText(draft) ? draft : { title: "", passage: params.get("passage") || "", body: "", source: params.get("source") || "Personal study", tags: [] };
     }
-    $app.innerHTML = `
-      <h1>${id ? "Edit note" : "New note"}</h1>${banner}
+    $app.innerHTML = `${banner}
       <form id="ef">
-        <div class="field"><label for="passage">Passage (the verses this note is about)</label>
-          <input type="text" id="passage" placeholder="Matthew 8:1-4" value="${esc(n.passage)}" autocomplete="off"></div>
-        <div class="field"><label for="title">Title (optional)</label>
-          <input type="text" id="title" placeholder="The leper: Jesus touches the untouchable" value="${esc(n.title)}"></div>
-        <div class="row field">
-          <div style="flex:1;min-width:160px"><label for="source">Source</label>
+        <div class="field"><label for="passage">Passage</label>
+          <input type="text" id="passage" placeholder="Matthew 8:1-4" value="${esc(n.passage)}" autocomplete="off">
+          <div class="hint">The verses this note is about. It is filed there.</div></div>
+        <div class="field"><label for="title">Title</label>
+          <input type="text" id="title" placeholder="Optional" value="${esc(n.title)}"></div>
+        <div class="field"><label for="body">Notes</label>
+          <textarea id="body" placeholder="Write freely. Any verse you mention (Rom 8:28, or just 8:3 for this book) links this note to that verse too.">${esc(n.body)}</textarea>
+          <div class="detected" id="detected"></div></div>
+        <div class="row field" style="align-items:flex-start">
+          <div style="flex:1;min-width:150px"><label for="source">Source</label>
             <select id="source">${m.sources.map((s) => `<option ${s === n.source ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
-          <div style="flex:2;min-width:180px"><label for="tags">Tags (comma separated)</label>
+          <div style="flex:2;min-width:180px"><label for="tags">Topics</label>
             <input type="text" id="tags" placeholder="faith, healing" value="${esc((n.tags || []).join(", "))}" list="taglist" autocomplete="off">
             <datalist id="taglist">${m.tags.map((t) => `<option value="${esc(t.tag)}">`).join("")}</datalist></div>
         </div>
-        <div class="field"><label for="body">Notes</label>
-          <textarea id="body" placeholder="Write freely. Any reference you type (Rom 8:28, John 3, Ps 23) is filed under that verse automatically.">${esc(n.body)}</textarea>
-          <div class="detected" id="detected"></div></div>
-        <div class="row">
-          <button class="btn primary" type="submit" id="savebtn">Save</button>
-          <a class="btn" href="${id ? "#/note/" + id : "#/"}" id="cancel">Cancel</a>
-          <span class="muted small">Formatting: "- " bullet, "# " heading, "> " quote, **bold**</span>
+        <div class="row between">
+          <button class="btn primary" type="submit" id="savebtn">Save note</button>
+          <span class="faint tiny">"- " bullet, "# " heading, "> " quote, **bold**</span>
         </div>
       </form>`;
     const $ = (s) => document.getElementById(s);
     const values = () => ({ passage: $("passage").value, title: $("title").value, source: $("source").value, tags: $("tags").value, body: $("body").value });
+    const asDraft = (v) => ({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) });
     let dirty = false;
     const detect = () => {
       const v = values();
-      const main = Refs.extract(v.passage).map(Refs.format);
-      const other = Refs.extract(v.title + "\n" + v.body).map(Refs.format).filter((x) => !main.includes(x));
-      $("detected").textContent = main.length || other.length
-        ? "Filed under: " + main.concat(other).slice(0, 25).join(", ") + (main.length + other.length > 25 ? " ..." : "")
-        : "No references detected yet.";
-      if (dirty) { try { localStorage.setItem(DRAFT, JSON.stringify({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) })); } catch (e) { /* no storage */ } }
+      const mainR = Refs.extract(v.passage);
+      const main = mainR.map(Refs.format);
+      const other = Refs.extractIn(v.title + "\n" + v.body, mainR[0] && mainR[0].book).map(Refs.format).filter((x) => !main.includes(x));
+      $("detected").innerHTML = main.length || other.length
+        ? (main.length ? `Filed under <div class="chips">${main.map((x) => `<span class="chip main">${esc(x)}</span>`).join("")}</div>` : "")
+          + (other.length ? `Also shows on <div class="chips">${other.slice(0, 30).map((x) => `<span class="chip ref">${esc(x)}</span>`).join("")}${other.length > 30 ? '<span class="chip">...</span>' : ""}</div>` : "")
+        : "No verses yet. Fill in Passage to file this note.";
+      if (dirty) save(DRAFT, asDraft(v));
     };
     ["passage", "title", "body", "tags", "source"].forEach((k) => $(k).addEventListener("input", () => { dirty = true; detect(); }));
     detect();
-    if ($("discard")) $("discard").onclick = () => { dropDraft(); route(); };
+    if ($("discard")) $("discard").onclick = () => { forget(DRAFT); route(); };
     if ($("opendraft")) $("opendraft").onclick = () => { location.hash = "#/new"; };
-    if (!id && !n.passage) $("passage").focus();
-    const save = async (e) => {
+    if (!id && !n.passage) $("passage").focus(); else if (!id) $("body").focus();
+    const saveNote = async (e) => {
       if (e) e.preventDefault();
       const v = values();
       if (!v.body.trim() && !v.title.trim()) return toast("Write something first");
       const btn = $("savebtn");
       if (btn.disabled) return;
       btn.disabled = true; btn.textContent = "Saving...";
-      // Keep a copy until the server confirms, so a dropped connection or expired sign-in loses nothing.
-      try { localStorage.setItem(DRAFT, JSON.stringify({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) })); } catch (err) { /* no storage */ }
+      save(DRAFT, asDraft(v)); // kept until the server confirms, so a dropped connection loses nothing
       let saved;
       try {
         saved = id ? await api("/notes/" + id, { method: "PUT", body: v }) : await api("/notes", { method: "POST", body: v });
       } catch (err) {
         if (err.message !== "signed out") toast(/fetch|network/i.test(err.message) ? "Not saved: no connection. Your text is kept on this device." : "Not saved: " + err.message);
-        if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = "Save"; }
+        if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = "Save note"; }
         return;
       }
-      dropDraft();
-      META = null;
+      forget(DRAFT);
+      META = null; cache.clear();
       toast("Saved");
       location.hash = "#/note/" + saved.id;
     };
-    $("ef").onsubmit = save;
+    $("ef").onsubmit = saveNote;
+    $("topsave").onclick = saveNote;
     $("cancel").onclick = (e) => {
       if (dirty && !confirm("Discard your changes?")) { e.preventDefault(); return; }
-      if (dirty) dropDraft();
+      if (dirty) forget(DRAFT);
     };
-    $("body").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") save(e); });
+    $("body").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") saveNote(e); });
   }
 
-  async function viewBooks() {
-    setNav("books");
-    const m = await meta();
-    const tile = (b, i) => {
-      const c = m.counts[i + 1] || 0;
-      return `<a class="tile ${c ? "has" : ""}" href="#/book/${i + 1}"><span>${esc(b[0])}</span>${c ? `<span class="n">${c}</span>` : ""}</a>`;
-    };
-    $app.innerHTML = `<div class="row" style="justify-content:space-between"><h1>Books</h1><a class="btn" href="#/library">Commentary library</a></div>
-      <div class="testament">Old Testament</div><div class="grid">${m.books.slice(0, 39).map(tile).join("")}</div>
-      <div class="testament">New Testament</div><div class="grid">${m.books.slice(39).map((b, i) => tile(b, i + 39)).join("")}</div>`;
-  }
-
-  async function viewBook(book) {
-    setNav("books");
-    const d = await api("/book/" + book);
-    let tiles = "";
-    for (let c = 1; c <= d.chapters; c++) {
-      const n = d.counts[c] || 0;
-      tiles += `<a class="tile ${n ? "has" : ""}" href="#/read/${book}/${c}"><span>${c}</span>${n ? `<span class="n">${n}</span>` : ""}</a>`;
-    }
-    $app.innerHTML = `<div class="row" style="justify-content:space-between"><h1>${esc(d.name)}</h1><a class="btn" href="#/search?${qs({ q: d.name })}">All notes</a></div>
-      <div class="grid ch">${tiles}</div>`;
-  }
-
-  // Grammar code expansion -> short readable parsing: "Verb, aorist, active, imperative, 2nd person, plural".
-  function parsing(text) {
-    if (!text) return "";
-    return text.replace(/\([^)]*\)/g, "").split(/\s*;\s*/).map((p) => p.split("=")[1] || "").map((x) => x.trim())
-      .filter((x) => x && !/^(Common|Absolute|Normal)$/i.test(x))
-      .map((x, i) => (i === 0 ? x : x.toLowerCase())).map((x) => x.replace(/^(\d)(st|nd|rd|th)?$/, "$1$2 person").replace(/^(first|second|third)$/, "$1 person"))
-      .join(", ");
-  }
-  const heb = (w) => String(w || "").replace(/\//g, "");
-  // Glosses mark Hebrew prefixes with "/" ("in/ beginning") and the object marker as "<obj.>".
-  const gloss = (g) => String(g || "").replace(/<\.?obj\.?>/g, "[obj]").replace(/\s*\/\s*/g, " ").replace(/\s+/g, " ").trim();
-  let CH = null; // the chapter's language data while the study view is open
-
-  async function viewChapter(book, ch, params) {
-    setNav("books");
-    const tab = params.get("tab") || "read";
-    const focus = +params.get("v") || 0;
-    const [d, lang, counts, fgp, com, rd] = await Promise.all([
-      api(`/chapter/${book}/${ch}`),
-      tab === "study" ? api(`/lang/${book}/${ch}`) : null,
-      tab === "study" ? api(`/verse-counts/${book}/${ch}`) : null,
-      api(`/fg/passage/${book}/${ch}`).catch(() => ({ pages: [], counts: {} })),
-      tab === "commentary" ? api(`/commentary/${book}/${ch}`) : null,
-      tab === "read" ? api(`/read/${book}/${ch}`) : null,
-    ]);
-    const fgCounts = fgp.counts || {};
-    const label = `${d.name} ${ch}`;
-    try { localStorage.setItem("bn-last", JSON.stringify({ book, ch, label, tab })); } catch (e) { /* no storage */ }
-    const prev = ch > 1 ? `#/read/${book}/${ch - 1}?tab=${tab}` : book > 1 ? `#/read/${book - 1}/${Refs.chapters(book - 1)}?tab=${tab}` : "";
-    const next = ch < d.chapters ? `#/read/${book}/${ch + 1}?tab=${tab}` : book < 66 ? `#/read/${book + 1}/1?tab=${tab}` : "";
+  // ---------- notes library: how notes are filed ----------
+  async function viewNotes(params) {
+    chrome("notes", { mid: "Notes", right: newBtn() });
+    const by = params.get("by") || "book";
+    const [o, recent] = await Promise.all([api("/notes-overview"), by === "recent" ? api("/notes?limit=200") : null]);
+    const seen = load("bn-how", false);
+    const how = `<details class="card soft" ${seen ? "" : "open"} id="how"><summary class="row between" style="cursor:pointer;list-style:none"><b class="small">How your notes are filed</b><span class="faint tiny">${seen ? "Show" : ""}</span></summary>
+      <div class="how" style="margin-top:10px">
+        <span class="b g">${icon("pin")}</span><div><b>Passage.</b> Each note is filed under the verses in its Passage box. While reading, those verses are underlined in gold.</div>
+        <span class="b t">${icon("link")}</span><div><b>Mentions.</b> Any other verse you write in the note (John 3:16, or just 8:3 for the same book) links it there too, so it shows on that verse.</div>
+        <span class="b n">${icon("tag")}</span><div><b>Topics and source.</b> Topics (tags) and the source (Saturday Precept, a sermon) group notes across the Bible.</div>
+      </div></details>`;
+    const stats = `<div class="stat-row"><div class="stat"><b>${o.total}</b><span>notes</span></div><div class="stat"><b>${o.books.filter((b) => b.filed).length}</b><span>books</span></div><div class="stat"><b>${o.tags.length}</b><span>topics</span></div></div>`;
+    const seg = `<div class="seg">${[["book", "By book"], ["topic", "By topic"], ["source", "By source"], ["recent", "Recent"]].map(([k, l]) => `<a class="${k === by ? "on" : ""}" href="#/notes?by=${k}">${l}</a>`).join("")}</div>`;
     let body = "";
-    if (tab === "read") {
-      body = readBody(rd, focus);
-    } else if (tab === "commentary") {
-      const list = com.commentaries;
-      if (!list.length) body = `<div class="empty">No commentary on ${esc(label)} yet. <a href="#/library">Open the library</a> to import some.</div>`;
-      else {
-        const pick = params.get("c") || "";
-        const shown = pick ? list.filter((c) => c.slug === pick) : list;
-        body = `<div class="chips"><a class="chip ${pick ? "" : "on"}" href="#/read/${book}/${ch}?tab=commentary">All</a>${list.map((c) => `<a class="chip ${c.slug === pick ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary&c=${c.slug}">${esc(c.short || c.title)}</a>`).join("")}</div>`
-          + comGroups(shown, { openAll: !!pick || list.length === 1, openFirst: true })
-          + `<p class="muted small attr"><a href="#/library">Commentary library</a></p>`;
-      }
-    } else if (tab === "notes") {
-      let group;
-      for (const n of d.notes) {
-        const g = n.first_verse == null ? "Whole chapter" : "From verse " + n.first_verse;
-        if (g !== group) { body += `<div class="verse-group">${esc(g)}</div>`; group = g; }
-        body += card(n, "");
-      }
-      body = (body || `<div class="empty">No notes on ${esc(label)} yet.</div>`) + fgList(fgp.pages);
+    if (by === "book") {
+      const max = Math.max(1, ...o.books.map((b) => b.filed + b.mentioned));
+      const row = (b) => `<a class="item row-item bk-item" href="#/notes/book/${b.book}"><div style="flex:1;min-width:0"><div class="t">${esc(b.name)}</div>
+          <div class="bar"><i style="width:${Math.max(4, Math.round(((b.filed + b.mentioned) / max) * 100))}%"></i></div></div>
+          <span class="count">${b.filed ? plural(b.filed, "note") : ""}${b.filed && b.mentioned ? ", " : ""}${b.mentioned ? b.mentioned + " mention" + (b.mentioned === 1 ? "" : "s") : ""}</span>${icon("right", "sm")}</a>`;
+      const ot = o.books.filter((b) => b.book <= 39), nt = o.books.filter((b) => b.book > 39);
+      body = !o.books.length ? `<div class="empty">No notes filed under a verse yet.</div>`
+        : (ot.length ? `<h2>Old Testament</h2><div class="list">${ot.map(row).join("")}</div>` : "") + (nt.length ? `<h2>New Testament</h2><div class="list">${nt.map(row).join("")}</div>` : "");
+      if (o.unfiled) body += `<h2>Not filed</h2><a class="item row-item" href="#/notes?by=recent"><div class="t">${plural(o.unfiled, "note")} without a passage</div>${icon("right", "sm")}</a>`;
+    } else if (by === "topic") {
+      body = o.tags.length ? `<div class="list">${o.tags.map((t) => `<a class="item row-item" href="#/search?${qs({ tag: t.tag })}"><div class="t">${esc(t.tag)}</div><span class="count">${plural(t.n, "note")}</span></a>`).join("")}</div>`
+        : `<div class="empty">No topics yet. Add some in the Topics box when you write a note.</div>`;
+    } else if (by === "source") {
+      body = `<div class="list">${o.sources.map((s) => `<a class="item row-item" href="#/search?${qs({ source: s.source })}"><div><div class="t">${esc(s.source)}</div><div class="m">Last written ${esc(date(s.last))}</div></div><span class="count">${plural(s.n, "note")}</span></a>`).join("")}</div>`;
     } else {
-      CH = lang;
-      const rtl = lang.lang === "hebrew";
-      if (counts[0]) body += `<a class="chap-notes" href="#/read/${book}/${ch}?tab=notes">${counts[0]} note${counts[0] === 1 ? "" : "s"} on the whole chapter</a>`;
-      if (fgp.pages.length) body += `<a class="chap-notes fg-link" href="#/read/${book}/${ch}?tab=notes">${fgp.pages.length} Field Guide page${fgp.pages.length === 1 ? "" : "s"} cite this chapter</a>`;
-      body += lang.verses.map((vv) => {
-        const n = counts[vv.v] || 0, f = fgCounts[vv.v] || 0;
-        const words = vv.words.map((w, i) => `<button class="wd" data-v="${vv.v}" data-i="${i}"><span class="og ${rtl ? "he" : "gr"}">${esc(rtl ? heb(w.w) : w.w)}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("");
-        return `<div class="verse ${vv.v === focus ? "focus" : ""}" id="v${vv.v}">
-          <button class="vnum" data-v="${vv.v}">${vv.v === 0 ? "Title" : vv.v}${n ? `<span class="vn" title="Your notes">${n}</span>` : ""}${f ? `<span class="vn fg" title="Field Guide pages">${f}</span>` : ""}</button>
-          <div class="words ${rtl ? "rtl" : ""}" ${rtl ? 'dir="rtl"' : ""}>${words}</div></div>`;
-      }).join("");
-      body += `<p class="muted small attr">${rtl ? "Hebrew: Leningrad Codex" : "Greek: NA27/28 text"}, word by word with English glosses. Data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Tap a word for its meaning; tap a verse number for your notes (gold count) and Field Guide pages (teal count).</p>`;
+      body = recent.notes.length ? `<div class="list">${recent.notes.map((n) => noteItem(n)).join("")}</div>` : `<div class="empty">No notes yet.</div>`;
     }
-    $app.innerHTML = `
-      <div class="row" style="justify-content:space-between"><h1>${esc(label)}</h1>
-        <div class="row"><a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">NASB 1995</a><a class="btn primary" href="#/new?${qs({ passage: label })}">Add note</a></div></div>
-      <div class="tabs"><a class="tab ${tab === "read" ? "on" : ""}" href="#/read/${book}/${ch}">Read</a><a class="tab ${tab === "study" ? "on" : ""}" href="#/read/${book}/${ch}?tab=study">${book <= 39 ? "Hebrew" : "Greek"}</a><a class="tab ${tab === "commentary" ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary">Commentary</a><a class="tab ${tab === "notes" ? "on" : ""}" href="#/read/${book}/${ch}?tab=notes">Notes (${d.notes.length + fgp.pages.length})</a></div>
-      <div class="pager">${prev ? `<a class="btn" href="${prev}">Previous</a>` : "<span></span>"}<a class="btn" href="#/book/${book}">${esc(d.name)}</a>${next ? `<a class="btn" href="${next}">Next</a>` : "<span></span>"}</div>
-      ${body}
-      <div class="sheet" id="sheet" hidden></div>`;
-    if (tab === "read") bindRead(book, ch, d.name, focus);
-    if (tab === "commentary") {
-      bindMore($app);
-      if (focus) { const el = [...$app.querySelectorAll(".com[open] .com-entry[data-vs]")].find((x) => +x.dataset.vs <= focus && +x.dataset.ve >= focus); if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 50); }
+    $app.innerHTML = `<h1>Notes</h1>${stats}${how}${seg}${body}<a class="fab" href="#/new" aria-label="New note">${icon("plus")}</a>`;
+    document.getElementById("how").addEventListener("toggle", (e) => { if (!e.target.open) save("bn-how", true); });
+  }
+
+  async function viewBookNotes(book) {
+    const d = await api(`/book/${book}/notes`);
+    chrome("notes", { left: backBtn("#/notes"), mid: esc(d.name), right: newBtn(d.name) });
+    const filed = d.notes.filter((n) => n.at.main), mentioned = d.notes.filter((n) => !n.at.main);
+    const at = (n) => (n.at.vs ? `${n.at.ch}:${n.at.vs}${n.at.ve && n.at.ve !== n.at.vs ? "-" + (n.at.ve >= 200 ? "ff" : n.at.ve) : ""}` : `Chapter ${n.at.ch}`);
+    let html = "", cur = 0;
+    for (const n of filed) {
+      if (n.at.ch !== cur) { html += `${cur ? "</div>" : ""}<div class="group-h"><b>Chapter ${n.at.ch}</b><a href="#/read/${book}/${n.at.ch}">Read</a></div><div class="list">`; cur = n.at.ch; }
+      html += noteItem(n, "", at(n));
     }
-    if (tab !== "study") return;
-    if (focus) { const el = document.getElementById("v" + focus); if (el) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }
-    $app.querySelectorAll(".wd").forEach((b) => (b.onclick = () => openWord(book, ch, +b.dataset.v, +b.dataset.i)));
-    $app.querySelectorAll(".vnum").forEach((b) => (b.onclick = () => openVerse(book, ch, +b.dataset.v, d.name)));
+    if (cur) html += "</div>";
+    $app.innerHTML = `<div class="row between"><h1>${esc(d.name)}</h1><a class="btn" href="#/read/${book}/1">${icon("book")}Read</a></div>
+      <p class="muted small">${plural(filed.length, "note")} filed here${mentioned.length ? `, ${mentioned.length} more that mention ${esc(d.name)}` : ""}. In Bible order.</p>
+      ${html || `<div class="empty">No notes filed under ${esc(d.name)} yet.</div>`}
+      ${mentioned.length ? `<h2>Mentioned in other notes</h2><div class="list">${mentioned.map((n) => noteItem(n, "", at(n))).join("")}</div>` : ""}`;
   }
 
-  function sheet(html) {
-    const $s = document.getElementById("sheet");
-    $s.innerHTML = `<div class="sheet-card"><button class="sheet-x" aria-label="Close">Close</button>${html}</div>`;
-    $s.hidden = false;
-    $s.onclick = (e) => { if (e.target === $s || e.target.classList.contains("sheet-x")) $s.hidden = true; };
-    return $s;
+  // ---------- books and the passage picker ----------
+  function bookListHtml(cur) {
+    const counts = (META && META.counts) || {};
+    const row = (b, i) => `<div class="bk-row"><button data-book="${i + 1}" class="${i + 1 === cur ? "cur" : ""}"><span>${esc(b[0])}</span>${counts[i + 1] ? `<span class="nc">${counts[i + 1]}</span>` : ""}</button></div>`;
+    const books = Refs.BOOKS;
+    return `<div class="testament-h">Old Testament</div><div class="bk-list">${books.slice(0, 39).map(row).join("")}</div>
+      <div class="testament-h" style="margin-top:20px">New Testament</div><div class="bk-list">${books.slice(39).map((b, i) => row(b, i + 39)).join("")}</div>`;
   }
-
-  async function openWord(book, ch, v, i) {
-    const w = CH.verses.find((x) => x.v === v).words[i];
-    const rtl = CH.lang === "hebrew";
-    const brief = CH.lex[w.strong] || {};
-    const $s = sheet(`<div class="lex-head"><span class="og big ${rtl ? "he" : "gr"}">${esc(rtl ? heb(w.w) : w.w)}</span> <span class="muted">${esc(w.tr)}</span></div>
-      <p><b>${esc(gloss(w.gloss))}</b> in ${esc(Refs.name(book))} ${ch}:${v === 0 ? "title" : v}</p>
-      <p class="small"><b>Form:</b> ${esc(parsing(CH.morph[w.code]) || w.code || "")}</p>
-      <p class="small"><b>Dictionary form:</b> <span class="${rtl ? "he" : "gr"}">${esc(brief.lemma || w.lemma)}</span> ${esc(brief.translit || "")}, "${esc(brief.gloss || "")}" (${esc(w.strong)})</p>
-      <div id="lexdef" class="lexdef muted small">Loading definition...</div>`);
-    if (!w.strong) return;
-    try {
-      const e = await api("/word/" + w.strong);
-      $s.querySelector("#lexdef").outerHTML = `<div class="lexdef">${lexHtml(e.definition)}</div>
-        <a class="btn" href="#/word/${e.strong}">Used in ${e.uses} verse${e.uses === 1 ? "" : "s"}: see all</a>`;
-    } catch (err) { $s.querySelector("#lexdef").textContent = "No definition available."; }
+  async function chapterGridHtml(book, cur) {
+    const d = await cached(`/book/${book}`).catch(() => ({ chapters: Refs.chapters(book), counts: {} }));
+    let g = "";
+    for (let c = 1; c <= d.chapters; c++) g += `<a class="${c === cur ? "cur" : ""} ${d.counts[c] ? "has" : ""}" href="#/read/${book}/${c}">${c}</a>`;
+    return `<div class="ch-grid">${g}</div>`;
   }
-
-  // Lexicon text keeps only <b> and <i>; everything else is escaped.
-  function lexHtml(t) {
-    return esc(t || "").replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").split(/\n+/).map((p) => `<p>${p}</p>`).join("");
-  }
-
-  async function openVerse(book, ch, v, name) {
-    const label = v === 0 ? `${name} ${ch}` : `${name} ${ch}:${v}`;
-    const $s = sheet(`<h2 style="margin-top:0">${esc(label)}</h2><p class="verse-text" id="vtext"></p>
-      <form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Quick note on ${esc(label)}"></textarea>
-        <div class="row"><button class="btn primary" id="quicksave">Save note</button><a class="btn" href="#/new?${qs({ passage: label })}">Full editor</a></div></form>
-      <div id="vnotes" class="muted small">Loading...</div>
-
-      <div class="row" style="margin-top:10px">
-      <a class="btn" target="_blank" rel="noopener" href="${gateway(label)}">Read (NASB 1995)</a></div>`);
-    $s.querySelector("#quick").onsubmit = async (e) => {
-      e.preventDefault();
-      const body = $s.querySelector("#quicktext").value.trim(), b = $s.querySelector("#quicksave");
-      if (!body || b.disabled) return;
-      b.disabled = true;
-      try {
-        await api("/notes", { method: "POST", body: { passage: label, title: "", body, source: "Personal study", tags: "" } });
-        META = null; toast("Saved"); $s.hidden = true;
-        if (document.querySelector(".bv")) return route(); // reading view: redraw with the new note marked
-        const vn = document.querySelector(`.vnum[data-v="${v}"]`);
-        if (vn) { const c = vn.querySelector(".vn:not(.fg)"); if (c) c.textContent = +c.textContent + 1; else vn.insertAdjacentHTML("beforeend", '<span class="vn" title="Your notes">1</span>'); }
-      } catch (err) { b.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
+  async function openPicker(curBook, curCh) {
+    await meta().catch(() => {});
+    const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Type a reference: Rom 8, Jn 3:16" autocomplete="off" enterkeyhint="go"></form><div id="pk"></div></div>`);
+    const $pk = $p.querySelector("#pk");
+    const showBooks = () => {
+      $pk.innerHTML = bookListHtml(curBook);
+      $pk.querySelectorAll("[data-book]").forEach((b) => (b.onclick = () => showBook(+b.dataset.book)));
+      const c = $pk.querySelector(".cur");
+      if (c) c.scrollIntoView({ block: "center" });
     };
-    if (v) api(`/text/${book}/${ch}?v=${v}`).then((t) => { const el = $s.querySelector("#vtext"); if (el && t.text) el.innerHTML = esc(t.text) + ` <span class="muted small">${esc(t.translation)}</span>`; }).catch(() => {});
-    const [data, fgv, cv] = await Promise.all([
-      api("/notes?" + qs({ q: label })),
-      api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`).catch(() => ({ pages: [] })),
-      v ? api(`/commentary/${book}/${ch}?v=${v}`).catch(() => ({ commentaries: [] })) : { commentaries: [] },
-    ]);
-    // In the verse sheet, show only entries on this verse (not chapter introductions).
-    const cvAll = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
-    const tsk = cvAll.find((c) => c.slug === "tsk");
-    const cvList = cvAll.filter((c) => c.slug !== "tsk");
-    $s.querySelector("#vnotes").outerHTML = (data.notes.length ? `<div>${data.notes.map((n) => card(n, "")).join("")}</div>` : `<p class="muted">No notes on this verse yet.</p>`)
-      + fgList(fgv.pages)
-      + (tsk ? `<h2 class="com-head">Cross-references</h2><div class="xrefs">${tsk.entries.map((e) => xrefHtml(e.body, book)).join("")}</div>` : "")
-      + (cvList.length ? `<h2 class="com-head">Commentary</h2>${comGroups(cvList)}` : "");
-    bindMore($s);
+    const showBook = async (b) => {
+      $pk.innerHTML = `<div class="open-ch"><div class="t"><span>${esc(Refs.name(b))}</span><button class="btn ghost" id="allb">All books</button></div>${await chapterGridHtml(b, b === curBook ? curCh : 0)}</div>
+        <p class="small"><a href="#/notes/book/${b}">Notes in ${esc(Refs.name(b))}</a></p>`;
+      $pk.querySelector("#allb").onclick = showBooks;
+    };
+    $p.querySelector("#goto").onsubmit = (e) => {
+      e.preventDefault();
+      const v = $p.querySelector("#gotoq").value.trim();
+      const r = Refs.extract(v)[0] || Refs.parse(v);
+      if (r && r.book && r.ch) location.hash = `#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}`;
+      else if (r && r.book) showBook(r.book);
+      else toast("Not a reference I know");
+    };
+    if (curBook) showBook(curBook); else showBooks();
+  }
+  async function viewBooks() {
+    chrome("read", { mid: "Books" });
+    await meta();
+    $app.innerHTML = `<div class="row between"><h1>Books</h1><a class="btn" href="#/library">${icon("layers")}Commentaries</a></div>${bookListHtml(0)}`;
+    $app.querySelectorAll("[data-book]").forEach((b) => (b.onclick = () => { location.hash = "#/book/" + b.dataset.book; }));
+  }
+  async function viewBook(book) {
+    chrome("read", { left: backBtn("#/books"), mid: esc(Refs.name(book)) });
+    $app.innerHTML = `<h1>${esc(Refs.name(book))}</h1>${await chapterGridHtml(book, 0)}
+      <p class="small"><a href="#/notes/book/${book}">Your notes in ${esc(Refs.name(book))}</a></p>`;
   }
 
-  async function viewWord(strong) {
-    setNav("");
-    const e = await api("/word/" + strong);
-    const rtl = strong[0] === "H";
-    let html = "", lastBook = 0;
-    for (const [b, c, v] of e.refs) {
-      if (b !== lastBook) { html += `${lastBook ? "</div>" : ""}<div class="verse-group">${esc(Refs.name(b))}</div><div class="chips">`; lastBook = b; }
-      html += `<a class="chip ref" href="#/read/${b}/${c}?tab=study&v=${v}">${c}:${v}</a>`;
-    }
-    if (lastBook) html += "</div>";
-    $app.innerHTML = `<div class="lex-head"><span class="og big ${rtl ? "he" : "gr"}">${esc(e.lemma)}</span> <span class="muted">${esc(e.translit)}</span></div>
-      <p><b>${esc(e.gloss)}</b> <span class="muted">(${esc(e.strong)}, ${rtl ? "Hebrew" : "Greek"})</span></p>
-      <div class="card lexdef">${lexHtml(e.definition)}</div>
-      <h2>Used in ${e.uses} verse${e.uses === 1 ? "" : "s"}</h2>${html}
-      <p class="muted small attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
+  // ---------- settings ----------
+  function openSettings() {
+    const sizes = [0.96, 1.04, 1.14, 1.26, 1.4];
+    const draw = () => {
+      const $p = openPanel(panelHead("Reading") + `<div class="pb">
+        <p class="preview">In the beginning was the Word, and the Word was with God, and the Word was God.</p>
+        <div class="set-row"><span>Text size</span><div class="sizes"><button data-sz="-1" style="font-size:0.9rem">A</button><button data-sz="1" style="font-size:1.25rem">A</button></div></div>
+        <div class="set-row"><span>Theme</span><div class="themes">${[["auto", "linear-gradient(135deg,#fbf8f2 50%,#121417 50%)"], ["paper", "#fbf8f2"], ["sepia", "#f3ead7"], ["night", "#121417"]].map(([t, bg]) => `<button data-th="${t}" class="${SET.theme === t ? "on" : ""}" style="background:${bg}" aria-label="${t}" title="${t === "auto" ? "Match the phone" : t}"></button>`).join("")}</div></div>
+        <div class="set-row"><span>Show my notes under verses</span><input type="checkbox" id="inl" ${SET.inline ? "checked" : ""} style="width:22px;height:22px"></div>
+        <p class="faint small">Verses with notes are underlined in gold either way. Tap a word for its Greek or Hebrew; tap a verse number for notes and commentary.</p></div>`, { short: true });
+      $p.querySelectorAll("[data-sz]").forEach((b) => (b.onclick = () => {
+        const i = Math.max(0, Math.min(sizes.length - 1, sizes.findIndex((s) => s >= SET.size - 0.001) + +b.dataset.sz));
+        SET.size = sizes[i]; applySettings();
+      }));
+      $p.querySelectorAll("[data-th]").forEach((b) => (b.onclick = () => { SET.theme = b.dataset.th; applySettings(); draw(); }));
+      $p.querySelector("#inl").onchange = (e) => { SET.inline = e.target.checked; applySettings(); if (RD && /^#\/read\//.test(location.hash)) redrawRead(); };
+    };
+    draw();
   }
 
-  // ---- Reading view: English text with your notes and Field Guide pages marked on the verses ----
-  const inlineOn = () => { try { return localStorage.getItem("bn-inline") !== "off"; } catch (e) { return true; } };
+  // ---------- reading ----------
+  const WORD_RE = /[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu;
+  function wordsHtml(text) {
+    let out = "", last = 0;
+    const brk = (s) => esc(s).replace(/\n/g, "<br>");
+    for (const m of text.matchAll(WORD_RE)) { out += brk(text.slice(last, m.index)) + `<span class="w">${esc(m[0])}</span>`; last = m.index + m[0].length; }
+    return out + brk(text.slice(last));
+  }
   function noteMini(n, on) {
-    return `<a class="note-mini" href="#/note/${n.id}"><span class="nm-on">${esc(on)}</span><b>${esc(n.title || n.passage || "Note")}</b>${n.snippet ? `<span class="nm-snip">${esc(n.snippet)}</span>` : ""}</a>`;
+    return `<a class="note-mini" href="#/note/${n.id}"><span class="on">${esc(on)}</span><b>${esc(n.title || n.passage || "Note")}</b>${n.snippet ? `<span class="sn">${esc(n.snippet)}</span>` : ""}</a>`;
   }
-  function readBody(rd, focus) {
+  function scriptureHtml(rd, focus) {
     const notesById = Object.fromEntries(rd.notes.map((n) => [n.id, n]));
     const byV = rd.byVerse || {}, fgC = rd.fgCounts || {};
-    const inline = inlineOn();
+    const inline = SET.inline;
     const whole = (byV[0] || []).map((id) => notesById[id]).filter(Boolean);
     const shown = new Set(whole.map((n) => n.id));
-    let html = "";
-    // Everything on this chapter at a glance
-    const nNotes = rd.notes.length, nFg = rd.fieldGuide.length;
-    html += `<div class="conn-bar">
-      <span>${nNotes ? `<b>${nNotes}</b> note${nNotes === 1 ? "" : "s"}` : "No notes yet"}</span>
-      ${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide page${nFg === 1 ? "" : "s"}</span>` : ""}
-      <label class="switch"><input type="checkbox" id="inline" ${inline ? "checked" : ""}> Notes in text</label></div>`;
-    if (whole.length) html += `<div class="inline-notes">${whole.map((n) => noteMini(n, "On the whole chapter")).join("")}</div>`;
+    let html = whole.length ? `<div class="inline-notes">${whole.map((n) => noteMini(n, "Whole chapter")).join("")}</div>` : "";
     if (!rd.items.length) return html + `<div class="empty">English text isn't available for this chapter.</div>`;
     let para = [], pending = [];
     const flush = () => {
@@ -514,18 +552,323 @@
       if (it[0] === "h") { flush(); html += `<h3 class="bh">${esc(it[1])}</h3>`; continue; }
       if (it[0] === "p") { flush(); continue; }
       const v = it[1], ids = (byV[v] || []).filter((id) => notesById[id]), f = fgC[v] || 0;
-      para.push(`<span class="bv${ids.length ? " has-note" : ""}${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn">${v}</sup>${esc(it[2]).replace(/\n/g, "<br>")}${ids.length ? `<span class="mk-note" title="Your notes">${ids.length}</span>` : ""}${f ? `<span class="mk-fg" title="Field Guide pages">${f}</span>` : ""}</span>`);
-      for (const id of ids) if (!shown.has(id)) { shown.add(id); pending.push(noteMini(notesById[id], `${rd.ch}:${v}`)); }
+      const starts = ids.filter((id) => !shown.has(id)); // notes whose passage begins here get the count
+      para.push(`<span class="bv${ids.length ? " has-note" : ""}${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn">${v}</sup>${wordsHtml(it[2])}${starts.length ? `<span class="mk note" title="Your notes">${starts.length}</span>` : ""}${f ? `<span class="mk fg" title="Field Guide pages">${f}</span>` : ""}</span>`);
+      for (const id of starts) { shown.add(id); pending.push(noteMini(notesById[id], `${rd.ch}:${v}`)); }
     }
     flush();
-    html += `<p class="muted small attr">${esc(rd.translation.name)} (public domain), shown until NASB 1995 permission comes through. Tap any verse for your notes, Field Guide pages, cross-references and commentary.</p>`;
-    return html;
+    return `<div class="scripture" id="scripture">${html}</div>`;
   }
-  function bindRead(book, ch, name, focus) {
-    $app.querySelectorAll(".bv").forEach((el) => (el.onclick = () => openVerse(book, ch, +el.dataset.v, name)));
-    const t = document.getElementById("inline");
-    if (t) t.onchange = () => { try { localStorage.setItem("bn-inline", t.checked ? "on" : "off"); } catch (e) { /* no storage */ } route(); };
-    if (focus) { const el = document.getElementById("v" + focus); if (el) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }
+  function redrawRead() {
+    const el = document.getElementById("scripture");
+    if (!el || !RD) return;
+    el.outerHTML = scriptureHtml(RD, 0);
+    bindScripture();
+  }
+  function bindScripture() {
+    const sc = document.getElementById("scripture");
+    if (!sc) return;
+    sc.onclick = (e) => {
+      if (String(window.getSelection ? getSelection() : "").trim().length > 1) return; // selecting text, not tapping
+      const bv = e.target.closest(".bv");
+      if (!bv) return;
+      const v = +bv.dataset.v;
+      const w = e.target.closest(".w");
+      if (w && RD.words) return openWord(RD.book, RD.ch, v, { i: [...bv.querySelectorAll(".w")].indexOf(w) });
+      openVerse(RD.book, RD.ch, v, e.target.closest(".mk.fg") ? "notes" : undefined);
+    };
+  }
+
+  // Original-language data for a chapter, fetched once.
+  const langChapter = (b, c) => cached(`/lang/${b}/${c}`).catch(() => null);
+  const isHeb = (b) => b <= 39;
+  const heb = (w) => String(w || "").replace(/\//g, "");
+  const ogForm = (b, w) => (isHeb(b) ? heb(w) : w);
+  // Glosses mark Hebrew prefixes with "/" ("in/ beginning") and the object marker as "<obj.>".
+  const gloss = (g) => String(g || "").replace(/<\.?obj\.?>/g, "[obj]").replace(/\s*\/\s*/g, " ").replace(/\s+/g, " ").trim();
+  // Grammar code expansion -> short readable parsing: "Verb, aorist, active, imperative, 2nd person, plural".
+  function parsing(text) {
+    if (!text) return "";
+    return text.replace(/\([^)]*\)/g, "").split(/\s*;\s*/).map((p) => p.split("=")[1] || "").map((x) => x.trim())
+      .filter((x) => x && !/^(Common|Absolute|Normal)$/i.test(x))
+      .map((x, i) => (i === 0 ? x : x.toLowerCase())).map((x) => x.replace(/^(\d)(st|nd|rd|th)?$/, "$1$2 person").replace(/^(first|second|third)$/, "$1 person"))
+      .join(", ");
+  }
+  function lexHtml(t) { // lexicon text keeps only <b> and <i>
+    return esc(t || "").replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").split(/\n+/).map((p) => `<p>${p}</p>`).join("");
+  }
+
+  async function viewChapter(book, ch, params) {
+    const mode = params.get("tab") || "read";
+    const focus = +params.get("v") || 0;
+    const name = Refs.name(book);
+    const label = `${name} ${ch}`;
+    chrome("read", {
+      read: mode === "read", left: `<a class="icon-btn" href="#/books" aria-label="Books">${icon("grid")}</a>`,
+      mid: `<button class="ref-btn" data-act="picker"><span>${esc(label)}</span>${icon("down")}</button>`,
+      right: `<button class="icon-btn aa" data-act="settings" aria-label="Reading settings">Aa</button>${newBtn(label)}`,
+    });
+    const [rd, d, com, lang] = await Promise.all([
+      api(`/read/${book}/${ch}`),
+      mode === "notes" ? api(`/chapter/${book}/${ch}`) : null,
+      mode === "commentary" ? api(`/commentary/${book}/${ch}`) : null,
+      mode === "study" ? langChapter(book, ch) : null,
+    ]);
+    RD = { ...rd, book, ch, name };
+    save("bn-last", { book, ch, label });
+    const chapters = Refs.chapters(book);
+    const prev = ch > 1 ? [book, ch - 1] : book > 1 ? [book - 1, Refs.chapters(book - 1)] : null;
+    const next = ch < chapters ? [book, ch + 1] : book < 66 ? [book + 1, 1] : null;
+    const href = (p) => `#/read/${p[0]}/${p[1]}${mode !== "read" ? "?tab=" + mode : ""}`;
+    const nNotes = rd.notes.length, nFg = rd.fieldGuide.length;
+    const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Notes", nNotes + nFg]];
+    let body = "";
+    if (mode === "read") body = scriptureHtml(rd, focus) + `<p class="attr">${esc(rd.translation.name)} (public domain), shown until NASB 1995 permission comes through. Word links from the BSB translation tables (public domain).</p>`;
+    else if (mode === "commentary") {
+      const list = com.commentaries;
+      if (!list.length) body = `<div class="empty">No commentary on ${esc(label)} yet. <a href="#/library">Open the library</a> to import some.</div>`;
+      else {
+        const pick = params.get("c") || "";
+        const shown = pick ? list.filter((c) => c.slug === pick) : list;
+        body = `<div class="chips"><a class="chip ${pick ? "" : "on"}" href="#/read/${book}/${ch}?tab=commentary">All</a>${list.map((c) => `<a class="chip ${c.slug === pick ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary&c=${c.slug}">${esc(c.short || c.title)}</a>`).join("")}</div>`
+          + comGroups(shown, { openAll: !!pick || list.length === 1, openFirst: true }) + `<p class="attr"><a href="#/library">Commentary library</a></p>`;
+      }
+    } else if (mode === "notes") {
+      let group, h = "";
+      for (const n of d.notes) {
+        const g = n.first_verse == null ? "Whole chapter" : `Verse ${n.first_verse}`;
+        if (g !== group) { h += `${group ? "</div>" : ""}<div class="group-h"><b>${esc(g)}</b></div><div class="list">`; group = g; }
+        h += noteItem(n);
+      }
+      if (group) h += "</div>";
+      body = (h || `<div class="empty">No notes on ${esc(label)} yet. Tap a verse while reading to add one.</div>`) + fgList(rd.fieldGuide);
+    } else {
+      const rtl = lang && lang.lang === "hebrew";
+      body = !lang ? `<div class="empty">Original text isn't available for this chapter.</div>` : lang.verses.map((vv) => `<div class="il-verse" id="v${vv.v}">
+          <button class="vn" data-v="${vv.v}">${vv.v === 0 ? "Title" : vv.v}${(rd.byVerse[vv.v] || []).length ? `<span class="mk note">${rd.byVerse[vv.v].length}</span>` : ""}</button>
+          <div class="il-words ${rtl ? "rtl" : ""}">${vv.words.map((w, i) => `<button class="wd" data-v="${vv.v}" data-w="${i}"><span class="og ${rtl ? "he" : ""}">${esc(ogForm(book, w.w))}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("")}</div></div>`).join("")
+        + `<p class="attr">${rtl ? "Hebrew: Leningrad Codex" : "Greek: NA27/28 text"}, word by word with English glosses. Data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
+    }
+    $app.innerHTML = `
+      <div class="ch-head"><div class="bk">${esc(name)}</div><div class="cn">${ch}</div>
+        <div class="ch-meta">${nNotes ? `<span><b>${nNotes}</b> ${nNotes === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}<a href="${gateway(label)}" target="_blank" rel="noopener">NASB 1995</a></div></div>
+      <div class="uline" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
+      ${body}
+      <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
+      ${prev ? `<a class="edge-nav p" href="${href(prev)}" aria-label="Previous chapter">${icon("left")}</a>` : ""}${next ? `<a class="edge-nav n" href="${href(next)}" aria-label="Next chapter">${icon("right")}</a>` : ""}`;
+    if (mode === "read") bindScripture();
+    if (mode === "commentary") {
+      bindMore($app);
+      if (focus) { const el = [...$app.querySelectorAll(".com[open] .com-entry[data-vs]")].find((x) => +x.dataset.vs <= focus && +x.dataset.ve >= focus); if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 50); }
+    }
+    if (mode === "study") {
+      $app.querySelectorAll(".wd").forEach((b) => (b.onclick = () => openWord(book, ch, +b.dataset.v, { w: +b.dataset.w })));
+      $app.querySelectorAll(".il-verse .vn").forEach((b) => (b.onclick = () => openVerse(book, ch, +b.dataset.v)));
+    }
+    if (focus && mode !== "commentary") {
+      const el = document.getElementById("v" + focus);
+      if (el) setTimeout(() => { el.scrollIntoView({ block: "center" }); if (mode === "read" && params.get("open") !== "0") openVerse(book, ch, focus); }, 60);
+    }
+    // Swipe left or right on the page for the next or previous chapter.
+    let t0 = null;
+    $app.ontouchstart = (e) => { t0 = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; };
+    $app.ontouchend = (e) => {
+      if (!t0) return;
+      const dx = e.changedTouches[0].clientX - t0.x, dy = e.changedTouches[0].clientY - t0.y;
+      if (Math.abs(dx) > 80 && Math.abs(dy) < 45 && Date.now() - t0.t < 600 && String(getSelection()).length === 0) {
+        const to = dx < 0 ? next : prev;
+        if (to) location.hash = href(to);
+      }
+      t0 = null;
+    };
+  }
+
+  // ---------- word study: tap an English word, see the Greek or Hebrew behind it ----------
+  async function openWord(book, ch, v, at) {
+    const label = `${Refs.name(book)} ${ch}:${v}`;
+    const bv = document.getElementById("v" + v);
+    const ws = bv && bv.classList.contains("bv") ? [...bv.querySelectorAll(".w")] : [];
+    const entries = (RD && RD.book === book && RD.ch === ch && RD.words && RD.words.verses[v]) || [];
+    let hits;
+    if (at.i != null) hits = entries.filter((e) => e[0] <= at.i && at.i <= e[1]);
+    else hits = entries.filter((e) => e[3] === at.w);
+    document.querySelectorAll(".w.hit,.wd.hit").forEach((x) => x.classList.remove("hit"));
+    let s = at.i, e = at.i;
+    if (hits.length) { s = Math.min(...hits.map((h) => h[0])); e = Math.max(...hits.map((h) => h[1])); }
+    if (s != null) for (let k = s; k <= e; k++) if (ws[k]) ws[k].classList.add("hit");
+    const english = s != null && ws.length ? ws.slice(s, e + 1).map((x) => x.textContent).join(" ") : "";
+    const $p = openPanel(panelHead(`<span class="eyebrow">${esc(label)}</span>`) + `<div class="pb" id="wbody"><p class="muted small">Loading...</p></div>`,
+      { short: true, onClose: () => document.querySelectorAll(".w.hit").forEach((x) => x.classList.remove("hit")) });
+    const L = await langChapter(book, ch);
+    const verse = L && L.verses.find((x) => x.v === v);
+    const words = verse ? verse.words : [];
+    const rtl = isHeb(book);
+    if (at.w != null && !hits.length && words[at.w]) hits = [[null, null, words[at.w].strong, at.w]];
+    const card = (h) => {
+      const w = h[3] != null ? words[h[3]] : null;
+      const lx = (L && L.lex[h[2]]) || {};
+      const form = w ? ogForm(book, w.w) : lx.lemma || "";
+      return `<div class="wordcard" data-strong="${esc(h[2])}">
+        <div class="wh"><span class="og big ${rtl ? "he" : ""}">${esc(form)}</span><span class="tl">${esc(w ? w.tr : lx.translit || "")}</span></div>
+        <div class="gl">${esc(w ? gloss(w.gloss) : lx.gloss || "")}</div>
+        <dl class="kv-grid">
+          ${w && w.code ? `<dt>Form</dt><dd>${esc(parsing(L.morph[w.code]) || w.code)}</dd>` : ""}
+          <dt>Dictionary</dt><dd><span class="og ${rtl ? "he" : ""}" style="font-size:1.05rem">${esc(lx.lemma || (w && w.lemma) || "")}</span> ${esc(lx.translit || "")}${lx.gloss ? `, "${esc(lx.gloss)}"` : ""} <span class="faint tiny">${esc(h[2])}</span></dd>
+          ${lx.uses ? `<dt>Used</dt><dd>${plural(lx.uses, "verse")} in the ${rtl ? "Old" : "New"} Testament</dd>` : ""}
+        </dl>
+        <div class="lexdef"><p class="faint">Loading definition...</p></div>
+        <div class="row" style="margin-top:6px"><button class="linkish small" data-more>Full definition</button><span class="dot"></span><a class="small" href="#/word/${esc(h[2])}" style="font-weight:600">Every verse that uses it</a></div>
+      </div>`;
+    };
+    // One card per distinct original word ("shall not perish" is two Greek words).
+    const uniq = hits.filter((h, i) => hits.findIndex((x) => x[2] === h[2] && x[3] === h[3]) === i);
+    const strip = words.length ? `<div class="strip-h">${isHeb(book) ? "Hebrew" : "Greek"} of the whole verse</div><div class="strip ${rtl ? "rtl" : ""}">${words.map((w, i) => `<button class="wd ${uniq.some((h) => h[3] === i) ? "hit" : ""}" data-w="${i}"><span class="og ${rtl ? "he" : ""}">${esc(ogForm(book, w.w))}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("")}</div>` : "";
+    const $b = $p.querySelector("#wbody");
+    if (!$b) return;
+    $b.innerHTML = (english ? `<div class="wordcard eng" style="margin-bottom:6px">English: <b>"${esc(english)}"</b></div>` : "")
+      + (uniq.length ? uniq.map(card).join("")
+        : `<p class="muted">${english ? `No single ${isHeb(book) ? "Hebrew" : "Greek"} word stands behind "${esc(english)}" here. English adds it to read naturally.` : "No word data for this verse."} Pick a word below.</p>`)
+      + strip
+      + `<div class="row" style="margin-top:16px"><button class="btn" id="vstudy">${icon("layers")}Verse study</button><a class="btn" href="#/new?${qs({ passage: label })}">${icon("plus")}Note</a></div>`;
+    $b.querySelector("#vstudy").onclick = () => openVerse(book, ch, v);
+    $b.querySelectorAll(".strip .wd").forEach((x) => (x.onclick = () => openWord(book, ch, v, { w: +x.dataset.w })));
+    const hitStrip = $b.querySelector(".strip .wd.hit");
+    if (hitStrip) hitStrip.scrollIntoView({ inline: "center", block: "nearest" });
+    $b.querySelectorAll(".wordcard[data-strong]").forEach(async (c) => {
+      const def = c.querySelector(".lexdef");
+      c.querySelector("[data-more]").onclick = (ev) => { def.classList.toggle("open"); ev.target.textContent = def.classList.contains("open") ? "Less" : "Full definition"; };
+      try { const x = await cached("/word/" + c.dataset.strong); def.innerHTML = lexHtml(x.definition) || '<p class="faint">No definition.</p>'; }
+      catch (err) { def.innerHTML = '<p class="faint">No definition available.</p>'; }
+    });
+  }
+
+  // ---------- verse study panel ----------
+  async function openVerse(book, ch, v, tab) {
+    const name = Refs.name(book);
+    const label = v ? `${name} ${ch}:${v}` : `${name} ${ch}`;
+    document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel"));
+    const bv = document.querySelector(`.bv[data-v="${v}"]`);
+    if (bv) bv.classList.add("sel");
+    const nNotes = RD && RD.book === book && RD.ch === ch ? (RD.byVerse[v] || []).length : 0;
+    tab = tab || "notes";
+    const T = [["notes", "Notes", nNotes || ""], ["commentary", "Commentary"], ["compare", "Compare"], ["xref", "Cross-refs"], ["orig", isHeb(book) ? "Hebrew" : "Greek"]];
+    const $p = openPanel(panelHead(esc(label), `<a class="icon-btn" title="NASB 1995 on Bible Gateway" target="_blank" rel="noopener" href="${gateway(label)}">${icon("ext")}</a>`)
+      + `<div class="uline" id="vtabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div><div class="pb" id="vbody"></div>`,
+      { onClose: () => document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")) });
+    const $b = $p.querySelector("#vbody");
+    const textP = v ? cached(`/text/${book}/${ch}?v=${v}`).catch(() => null) : Promise.resolve(null);
+    const comP = v ? cached(`/commentary/${book}/${ch}?v=${v}`).then((cv) => {
+      const all = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
+      return { tsk: all.find((c) => c.slug === "tsk"), list: all.filter((c) => c.slug !== "tsk") };
+    }).catch(() => ({ tsk: null, list: [] })) : Promise.resolve({ tsk: null, list: [] });
+    const verseText = async () => { const t = await textP; return t && t.text ? `<p class="pv">${esc(t.text)}<span class="tr">${esc(t.translation || "BSB")}</span></p>` : ""; };
+    let cur = tab;
+    const show = async (t, opts = {}) => {
+      cur = t;
+      $p.querySelectorAll("#vtabs [data-t]").forEach((x) => x.classList.toggle("on", x.dataset.t === t));
+      $b.innerHTML = `<p class="faint small">Loading...</p>`;
+      const html = await TABS[t](opts);
+      if (cur !== t || !document.body.contains($b)) return;
+      $b.innerHTML = (await verseText()) + html;
+      $b.scrollTop = 0;
+      BIND[t] && BIND[t](opts);
+    };
+    const TABS = {
+      notes: async () => {
+        const [data, fgv] = await Promise.all([
+          api("/notes?" + qs({ q: label }), { any: true }).catch(() => ({ notes: [] })),
+          api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`, { any: true }).catch(() => ({ pages: [] })),
+        ]);
+        return `<form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Write a note on ${esc(label)}"></textarea>
+            <div class="row"><button class="btn primary" id="quicksave">Save note</button><a class="btn" href="#/new?${qs({ passage: label })}">Full editor</a></div></form>`
+          + (data.notes.length ? `<h2>Your notes</h2><div class="list">${data.notes.map((n) => noteItem(n)).join("")}</div>` : "")
+          + fgList(fgv.pages, "In your Field Guide");
+      },
+      commentary: async (o) => {
+        const { list } = await comP;
+        if (!list.length) return `<div class="empty">No commentary on this verse yet. <a href="#/library">Import some</a>.</div>`;
+        return list.map((c, i) => `<details class="com" ${(o.open ? c.slug === o.open : i === 0) ? "open" : ""} data-slug="${esc(c.slug)}">
+            <summary><span><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${esc([c.author, c.tradition].filter(Boolean).join(", "))}</span></span></summary>
+            ${c.entries.map((e) => comEntry(e)).join("")}</details>`).join("");
+      },
+      compare: async () => {
+        const { list } = await comP;
+        if (!list.length) return `<div class="empty">No commentary on this verse yet. <a href="#/library">Import some</a>.</div>`;
+        return `<div id="cmpai"></div><h2>Side by side</h2><div class="lens">${list.map((c) => `<div class="ln"><div class="hd"><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${esc(c.tradition || "")}</span></div>
+            <div class="ex">${esc(excerpt(c.entries))}</div><div class="rd"><button class="linkish" data-open="${esc(c.slug)}">Read all</button></div></div>`).join("")}</div>`;
+      },
+      xref: async () => {
+        const { tsk } = await comP;
+        return tsk ? `<div class="xrefs">${tsk.entries.map((e) => xrefHtml(e.body, book)).join("")}</div><p class="attr">Treasury of Scripture Knowledge (public domain).</p>`
+          : `<div class="empty">No cross-references yet. Import the Treasury of Scripture Knowledge from the <a href="#/library">library</a>.</div>`;
+      },
+      orig: async () => {
+        const L = await langChapter(book, ch);
+        const verse = L && L.verses.find((x) => x.v === v);
+        if (!verse) return `<div class="empty">No original text for this verse.</div>`;
+        const rtl = isHeb(book);
+        return `<div class="il-words ${rtl ? "rtl" : ""}" style="margin-top:6px">${verse.words.map((w, i) => `<button class="wd" data-w="${i}"><span class="og ${rtl ? "he" : ""}">${esc(ogForm(book, w.w))}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("")}</div>
+          <p class="faint small" style="margin-top:12px">Tap a word for its meaning and form.</p>`;
+      },
+    };
+    const BIND = {
+      notes: () => {
+        const f = $b.querySelector("#quick");
+        f.onsubmit = async (e) => {
+          e.preventDefault();
+          const body = $b.querySelector("#quicktext").value.trim(), btn = $b.querySelector("#quicksave");
+          if (!body || btn.disabled) return;
+          btn.disabled = true;
+          try {
+            await api("/notes", { method: "POST", body: { passage: label, title: "", body, source: "Personal study", tags: "" } });
+            META = null; cache.clear(); toast("Saved"); closePanel();
+            if (RD && RD.book === book && RD.ch === ch) route();
+          } catch (err) { btn.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
+        };
+      },
+      commentary: () => bindMore($b),
+      compare: () => {
+        $b.querySelectorAll("[data-open]").forEach((x) => (x.onclick = () => show("commentary", { open: x.dataset.open })));
+        loadCompare($b.querySelector("#cmpai"), book, ch, v);
+      },
+      orig: () => $b.querySelectorAll(".wd").forEach((x) => (x.onclick = () => openWord(book, ch, v, { w: +x.dataset.w }))),
+    };
+    $p.querySelectorAll("#vtabs [data-t]").forEach((x) => (x.onclick = () => show(x.dataset.t)));
+    show(tab);
+  }
+
+  // The first few sentences of a commentary's remarks on a verse.
+  function excerpt(entries) {
+    const t = entries.map((e) => e.body).join(" ").replace(/\s+/g, " ").trim();
+    if (t.length <= 420) return t;
+    const cut = t.slice(0, 420), end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("; "));
+    return (end > 200 ? cut.slice(0, end + 1) : cut) + " ...";
+  }
+
+  async function loadCompare(el, book, ch, v) {
+    if (!el) return;
+    let d;
+    try { d = await api(`/compare/${book}/${ch}/${v}`, { any: true }); } catch (e) { return; }
+    const draw = (r, stale) => {
+      const li = (x) => `<li>${esc(x)}</li>`;
+      el.innerHTML = `<div class="cmp-ai"><div class="eyebrow">How they compare</div><p class="sum">${esc(r.summary)}</p>
+        ${r.agree && r.agree.length ? `<h4>Where they agree</h4><ul>${r.agree.map(li).join("")}</ul>` : ""}
+        <h4>Where they differ</h4>${r.differ && r.differ.length ? r.differ.map((x) => `<div class="q">${esc(x.question)}</div><ul>${x.views.map((w) => `<li><span class="who">${esc(w.who)}:</span> ${esc(w.view)}</li>`).join("")}</ul>`).join("") : `<p class="small">No real disagreement on this verse.</p>`}
+        ${r.distinctive && r.distinctive.length ? `<h4>What each adds</h4><ul>${r.distinctive.map((x) => `<li><span class="who">${esc(x.who)}:</span> ${esc(x.point)}</li>`).join("")}</ul>` : ""}
+        <div class="fine">Summarized by Claude from the commentaries below. Read them before relying on it.${stale && d.enabled ? ' <button class="linkish" id="cmpre">Your commentaries changed: redo it</button>' : ""}</div></div>`;
+      const re = el.querySelector("#cmpre");
+      if (re) re.onclick = run;
+    };
+    const run = async () => {
+      el.innerHTML = `<div class="cmp-ai"><div class="eyebrow">How they compare</div><p class="small muted">Reading ${plural(d.commentaries, "commentary", "commentaries")}. This takes about half a minute...</p></div>`;
+      try { const r = await api(`/compare/${book}/${ch}/${v}`, { method: "POST" }); if (document.body.contains(el)) draw(r.result, false); }
+      catch (e) { if (document.body.contains(el)) el.innerHTML = `<div class="card warn small">${esc(e.message)}</div>`; }
+    };
+    if (d.result) return draw(d.result, d.stale);
+    if (d.commentaries < 2) { el.innerHTML = `<p class="faint small">Import a second commentary to compare them on this verse.</p>`; return; }
+    if (!d.enabled) { el.innerHTML = `<p class="faint small">Below is what each commentary says. An automatic summary of where they agree and differ can be turned on by adding an Anthropic API key to Darash.</p>`; return; }
+    el.innerHTML = `<div class="cmp-ai"><div class="eyebrow">How they compare</div><p class="small" style="margin:6px 0 10px">Get a short summary of where these ${d.commentaries} commentaries agree, where they differ, and what each one adds.</p><button class="btn primary" id="cmpgo">Compare them</button></div>`;
+    el.querySelector("#cmpgo").onclick = run;
   }
 
   // Treasury of Scripture Knowledge text -> tappable references. Bare "4:18" means the current book.
@@ -546,67 +889,81 @@
     }).join("");
   }
 
-  // ---- Commentary library ----
+  // ---------- commentary ----------
   function comText(t) {
     const linkRef = (s) => Refs.linkify(s, (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`);
     return String(t || "").split(/\n\s*\n|\n(?=[IVX]+\.\s|\d+\.\s)/).map((p) => p.trim()).filter(Boolean)
       .map((p) => `<p>${linkRef(esc(p)).replace(/\n/g, "<br>")}</p>`).join("");
   }
   const comRange = (e) => (e.vs == null ? "" : e.ve && e.ve !== e.vs ? `${e.chapter}:${e.vs}-${e.ve}` : `${e.chapter}:${e.vs}`);
-  // Long entries are trimmed to a preview; tap to read the rest.
   function comEntry(e, open) {
     const label = e.heading || (e.vs == null ? "On the chapter" : "Verse" + (e.ve && e.ve !== e.vs ? "s " : " ") + comRange(e));
     const long = e.body.length > 900;
     return `<div class="com-entry" ${e.vs != null ? `data-vs="${e.vs}" data-ve="${e.ve || e.vs}"` : ""}>
       <div class="com-range">${esc(label)}</div>
       <div class="com-body ${long && !open ? "clip" : ""}">${comText(e.body)}</div>
-      ${long && !open ? `<button class="linkish more">Read all</button>` : ""}</div>`;
+      ${long && !open ? `<button class="linkish more small">Read all</button>` : ""}</div>`;
   }
   function bindMore(root) {
     root.querySelectorAll(".more").forEach((b) => (b.onclick = () => { b.previousElementSibling.classList.remove("clip"); b.remove(); }));
   }
   function comGroups(list, opts = {}) {
-    if (!list.length) return "";
-    return list.map((c, i) => `<details class="card com" ${opts.openAll || (opts.openFirst && i === 0) ? "open" : ""}>
-      <summary><span class="com-title">${esc(c.short || c.title)}</span><span class="muted small">${c.entries.length} entr${c.entries.length === 1 ? "y" : "ies"}</span></summary>
+    return list.map((c, i) => `<details class="com" ${opts.openAll || (opts.openFirst && i === 0) ? "open" : ""}>
+      <summary><span><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${esc([c.author, c.tradition].filter(Boolean).join(", "))}</span></span><span class="faint tiny">${plural(c.entries.length, "entry", "entries")}</span></summary>
       ${c.entries.map((e) => comEntry(e)).join("")}</details>`).join("");
   }
 
   async function viewLibrary() {
-    setNav("");
+    chrome("search", { left: backBtn("#/"), mid: "Commentaries" });
     const d = await api("/library");
     const have = Object.fromEntries(d.commentaries.map((c) => [c.slug, c]));
     const job = d.job;
     const running = job && !job.finishedAt;
-    const jobHtml = job ? `<div class="card ${job.error ? "warn" : ""}"><b>${running ? "Importing" : job.error ? "Import stopped" : "Imported"} ${esc(job.title)}</b>
+    const jobHtml = job ? `<div class="card ${job.error ? "warn" : "soft"}"><b>${running ? "Importing" : job.error ? "Import stopped" : "Imported"} ${esc(job.title)}</b>
       <div class="small muted">${job.done} of ${job.books || "?"} books${job.book && running ? " (now " + esc(job.book) + ")" : ""}, ${job.chapters} chapters, ${job.entries} entries${job.error ? ". " + esc(job.error) : ""}</div></div>` : "";
     const rows = d.catalog.map((c) => {
-      const h = have[c.slug];
-      return `<div class="card lib-row"><div class="card-title">${esc(c.title)}</div>
-        <div class="card-meta">${esc(c.author)}, ${esc(c.year)}  |  ${esc(c.tradition)}</div>
-        <div class="row" style="justify-content:space-between;margin-top:6px"><span class="small ${h && h.entries ? "" : "muted"}">${h && h.entries ? `In your library: ${h.books} books, ${h.entries.toLocaleString()} entries` : "Not imported yet"}</span>
-        <button class="btn ${h && h.entries ? "" : "primary"}" data-imp="${esc(c.slug)}" ${running ? "disabled" : ""}>${h && h.entries ? "Re-import" : "Import"}</button></div>
-        <div class="small muted">${esc(c.license)}</div></div>`;
+      const h = have[c.slug], inLib = h && h.entries;
+      return `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div>
+        <div class="m">${dots([esc(c.author), esc(c.year), `<span class="k">${esc(c.tradition)}</span>`])}</div>
+        <div class="m">${inLib ? `In your library: ${h.books} books, ${h.entries.toLocaleString()} entries` : "Not imported"}</div></div>
+        <button class="btn ${inLib ? "" : "primary"}" data-imp="${esc(c.slug)}" ${running ? "disabled" : ""}>${inLib ? "Update" : "Import"}</button></div></div>`;
     }).join("");
     const own = d.commentaries.filter((c) => !d.catalog.some((x) => x.slug === c.slug));
-    $app.innerHTML = `<h1>Commentary library</h1>
-      <p class="muted small">Commentaries show on each chapter's Commentary tab and when you tap a verse number. Importing a whole-Bible commentary takes a few minutes; you can keep using Darash meanwhile.</p>
-      ${jobHtml}<h2>Free commentaries</h2>${rows}
-      <h2>Your own</h2>${own.length ? own.map((c) => `<div class="card lib-row"><div class="card-title">${esc(c.title)}</div><div class="card-meta">${esc(c.author)}  |  ${c.books} books, ${c.entries} entries</div></div>`).join("")
+    $app.innerHTML = `<h1>Commentaries</h1>
+      <p class="muted small">Each verse's study panel shows what these say, side by side. Importing a whole-Bible commentary takes a few minutes; you can keep reading meanwhile.</p>
+      ${jobHtml}<h2>Free commentaries</h2><div class="list">${rows}</div>
+      <h2>Your own</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="t">${esc(c.title)}</div><div class="m">${dots([esc(c.author), `${c.books} books, ${c.entries} entries`])}</div></div>`).join("")}</div>`
         : `<p class="muted small">Commentaries you own (MacArthur, Bible Knowledge Commentary and others) can be added from PDFs or photos. They stay private in your database.</p>`}
-      <p class="muted small attr">Free commentaries come from the Free Use Bible API (bible.helloao.org), which publishes public-domain and openly licensed works.</p>`;
+      <p class="attr">Free commentaries come from the Free Use Bible API (bible.helloao.org), which publishes public-domain and openly licensed works.</p>`;
     $app.querySelectorAll("[data-imp]").forEach((b) => (b.onclick = async () => {
       b.disabled = true;
       try { await api("/library/import/" + b.dataset.imp, { method: "POST" }); toast("Import started"); } catch (e) { toast(e.message); }
+      cache.clear();
       viewLibrary();
     }));
     if (running) setTimeout(() => { if (location.hash === "#/library") viewLibrary(); }, 4000);
   }
 
-  // ---- Field Guide (read-only; edited in the Evangelism repo) ----
+  async function viewWord(strong) {
+    chrome("read", { left: backBtn(readHref()), mid: "Word study" });
+    const e = await api("/word/" + strong);
+    const rtl = strong[0] === "H";
+    let html = "", lastBook = 0;
+    for (const [b, c, v] of e.refs) {
+      if (b !== lastBook) { html += `${lastBook ? "</div>" : ""}<div class="group-h"><b>${esc(Refs.name(b))}</b></div><div class="chips">`; lastBook = b; }
+      html += `<a class="chip ref" href="#/read/${b}/${c}?v=${v}">${c}:${v}</a>`;
+    }
+    if (lastBook) html += "</div>";
+    $app.innerHTML = `<div class="wordcard" style="margin-top:14px"><div class="wh"><span class="og big ${rtl ? "he" : ""}">${esc(e.lemma)}</span><span class="tl">${esc(e.translit)}</span></div>
+      <div class="gl">${esc(e.gloss)}</div><div class="faint small">${esc(e.strong)}, ${rtl ? "Hebrew" : "Greek"}</div></div>
+      <div class="lexdef open" style="margin-top:14px">${lexHtml(e.definition)}</div>
+      <h2>Used in ${plural(e.uses, "verse")}</h2>${html}
+      <p class="attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
+  }
+
+  // ---------- Field Guide (read-only; edited in the Evangelism repo) ----------
   const FG_SECTION_LABEL = { objections: "Answer", convictions: "My Conviction", paths: "The Gospel", evidence: "Reason to Believe" };
   let FG_SITE = "";
-
   function fgInline(s, verses) {
     let out = esc(s);
     out = out.replace(/\[\[([^\]]+)\]\]/g, (m, ref) => {
@@ -618,12 +975,11 @@
       if (FG_SECTION_LABEL[sec] && id) return `<a href="#/fg/${sec}/${id}">${label}</a>`;
       return FG_SITE ? `<a target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${esc(href.trim())}">${label}</a>` : label;
     });
-    out = out.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*]+?)\*/g, "$1<i>$2</i>");
-    return out;
+    return out.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*]+?)\*/g, "$1<i>$2</i>");
   }
   function fgMd(text, verses) {
     if (!text) return "";
-    return String(text).trim().split(/\n\s*\n/).map((block) => {
+    return `<div class="fg-body">${String(text).trim().split(/\n\s*\n/).map((block) => {
       const groups = [];
       for (const line of block.split("\n").map((l) => l.trim()).filter(Boolean)) {
         const type = /^- /.test(line) ? "ul" : /^\d+\. /.test(line) ? "ol" : "p";
@@ -632,36 +988,30 @@
       }
       return groups.map((g) => g.type === "p" ? `<p>${g.lines.map((l) => fgInline(l, verses)).join("<br>")}</p>`
         : `<${g.type}>${g.lines.map((l) => `<li>${fgInline(l.replace(/^(- |\d+\. )/, ""), verses)}</li>`).join("")}</${g.type}>`).join("");
-    }).join("");
+    }).join("")}</div>`;
   }
   const fgTitle = (p) => (p.section === "objections" ? `“${p.title}”` : p.title);
-  function fgRow(p, extra) {
-    return `<a class="card fg-row" href="#/fg/${p.section}/${p.id}">
-      <div class="card-meta fg-kind">${esc(FG_SECTION_LABEL[p.section] || "")}${p.category ? "  |  " + esc(p.category) : ""}</div>
-      <div class="card-title">${esc(fgTitle(p))}</div>${extra || ""}</a>`;
-  }
   function fgList(pages, heading) {
     if (!pages || !pages.length) return "";
-    return `<h2 class="fg-head">${esc(heading || "In your Field Guide")}</h2>${pages.map((p) => fgRow(p, p.refs && p.refs.length ? `<div class="card-meta">Cites ${esc(p.refs.slice(0, 4).join(", "))}${p.refs.length > 4 ? " ..." : ""}</div>` : "")).join("")}`;
+    return `<h2>${esc(heading || "In your Field Guide")}</h2><div class="list">${pages.map((p) => `<a class="item" href="#/fg/${p.section}/${p.id}">
+      <div class="t">${esc(fgTitle(p))}</div><div class="m">${dots([`<span class="k">${esc(FG_SECTION_LABEL[p.section] || "")}</span>`, esc(p.category || ""), p.refs && p.refs.length ? "Cites " + esc(p.refs.slice(0, 3).join(", ")) + (p.refs.length > 3 ? " ..." : "") : ""])}</div></a>`).join("")}</div>`;
   }
   function sayAsk(say, ask) {
     const list = (x) => (Array.isArray(x) ? x : x ? [x] : []);
     return list(say).map((s) => `<div class="say"><span class="lbl">Say</span>${fgInline(s)}</div>`).join("")
       + list(ask).map((s) => `<div class="ask"><span class="lbl">Ask</span>${fgInline(s)}</div>`).join("");
   }
-  // Tap a verse inside a Field Guide page: its NASB 1995 text and a jump into Darash.
   function bindVerseButtons(verses) {
     $app.querySelectorAll(".vref").forEach((b) => (b.onclick = () => {
       const ref = b.dataset.ref, v = verses[ref], r = Refs.extract(ref)[0];
-      sheet(`<h2 style="margin-top:0">${esc(ref)}</h2>
-        ${v ? `<p class="verse-text">${esc(v.text)}</p><p class="muted small">NASB 1995</p>` : `<p class="muted">Verse text not in the Field Guide.</p>`}
-        <div class="row">${r ? `<a class="btn primary" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Study in Darash</a>` : ""}
-        <a class="btn" href="#/search?${qs({ q: ref })}">My notes on it</a></div>`);
+      openPanel(panelHead(esc(ref)) + `<div class="pb">${v ? `<p class="pv">${esc(v.text)}<span class="tr">NASB 1995</span></p>` : `<p class="muted">Verse text not in the Field Guide.</p>`}
+        <div class="row" style="margin-top:12px">${r ? `<a class="btn primary" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Study it</a>` : ""}
+        <a class="btn" href="#/search?${qs({ q: ref })}">My notes on it</a></div></div>`, { short: true });
     }));
   }
 
   async function viewFG(params) {
-    setNav("fg");
+    chrome("fg", { mid: "Field Guide" });
     const d = await api("/fg");
     FG_SITE = d.site || "";
     if (!d.sections.length) { $app.innerHTML = `<div class="empty">${esc(d.error)}</div>`; return; }
@@ -672,55 +1022,54 @@
     for (const c of cats) {
       const items = sec.items.filter((i) => !c || i.category === c);
       if (!items.length) continue;
-      if (c) body += `<div class="verse-group">${esc(c)}</div>`;
-      body += items.map((i) => `<a class="card fg-row" href="#/fg/${sec.id}/${i.id}"><div class="card-title">${esc(sec.id === "objections" ? `“${i.title}”` : i.title)}</div>${i.summary ? `<div class="card-snip">${fgInline(i.summary.replace(/\[\[|\]\]/g, ""))}</div>` : ""}</a>`).join("");
+      if (c) body += `<h2>${esc(c)}</h2>`;
+      body += `<div class="list">${items.map((i) => `<a class="item" href="#/fg/${sec.id}/${i.id}"><div class="t">${esc(sec.id === "objections" ? `“${i.title}”` : i.title)}</div>${i.summary ? `<div class="s">${fgInline(i.summary.replace(/\[\[|\]\]/g, ""))}</div>` : ""}</a>`).join("")}</div>`;
     }
-    $app.innerHTML = `<div class="row" style="justify-content:space-between"><h1>Field Guide</h1>${FG_SITE ? `<a class="btn" target="_blank" rel="noopener" href="${esc(FG_SITE)}">Open the Field Guide</a>` : ""}</div>
-      <p class="muted small">Your evangelism guide, read-only here. Edit it in the Field Guide; changes show up within half an hour.</p>
-      <div class="tabs wrap-tabs">${d.sections.map((s) => `<a class="tab ${s.id === sec.id ? "on" : ""}" href="#/fg?s=${s.id}">${esc(s.title)} (${s.items.length})</a>`).join("")}</div>
-      ${body}`;
+    $app.innerHTML = `<h1>Field Guide</h1>
+      <p class="muted small">Your evangelism guide, read-only here; changes made in the Field Guide show up within half an hour.${FG_SITE ? ` <a target="_blank" rel="noopener" href="${esc(FG_SITE)}">Open it</a>` : ""}</p>
+      <div class="seg">${d.sections.map((s) => `<a class="${s.id === sec.id ? "on" : ""}" href="#/fg?s=${s.id}">${esc(s.title)}</a>`).join("")}</div>${body}`;
   }
 
   async function viewFGPage(secId, id, params) {
-    setNav("fg");
+    chrome("fg", { left: backBtn("#/fg?s=" + secId) });
     const p = await api(`/fg/page/${secId}/${id}`);
     FG_SITE = p.site || "";
     const it = p.item, V = p.verses;
     const view = params.get("view") || "talk";
     let html = "";
     const chips = (refs) => (refs && refs.length ? `<div class="chips">${refs.map((r) => `<button class="vref${V[r] ? "" : " missing"}" data-ref="${esc(r)}">${esc(r)}</button>`).join("")}</div>` : "");
-    const secs = (parts) => (parts || []).map((x, i) => `<section class="card fg-sec">${x.heading ? `<h3>${p.item.numbered ? i + 1 + ". " : ""}${esc(x.heading)}</h3>` : ""}${sayAsk(x.say, x.ask)}${fgMd(x.body, V)}${chips((x.verses || []).filter((r) => !(x.body || "").includes(`[[${r}]]`)))}</section>`).join("");
+    const secs = (parts) => (parts || []).map((x, i) => `<section class="fg-sec">${x.heading ? `<h3>${p.item.numbered ? i + 1 + ". " : ""}${esc(x.heading)}</h3>` : ""}${sayAsk(x.say, x.ask)}${fgMd(x.body, V)}${chips((x.verses || []).filter((r) => !(x.body || "").includes(`[[${r}]]`)))}</section>`).join("");
     if (secId === "objections") {
-      const toggle = it.talk || it.deep ? `<div class="tabs"><a class="tab ${view === "talk" ? "on" : ""}" href="#/fg/${secId}/${id}">Talk</a><a class="tab ${view === "study" ? "on" : ""}" href="#/fg/${secId}/${id}?view=study">Study</a></div>` : "";
-      html += `<div class="card-meta fg-kind">Answer  |  ${esc(it.category || "")}</div>
-        <h1>${esc(it.topic || it.title)}</h1>${it.topic ? `<p class="they-say"><span class="lbl">They say</span> “${esc(it.title)}”</p>` : ""}${toggle}`;
+      const toggle = it.talk || it.deep ? `<div class="seg"><a class="${view === "talk" ? "on" : ""}" href="#/fg/${secId}/${id}">Talk</a><a class="${view === "study" ? "on" : ""}" href="#/fg/${secId}/${id}?view=study">Study</a></div>` : "";
+      html += `<div class="eyebrow">Answer${it.category ? " / " + esc(it.category) : ""}</div>
+        <h1>${esc(it.topic || it.title)}</h1>${it.topic ? `<p class="they-say"><span class="lbl">They say</span>“${esc(it.title)}”</p>` : ""}${toggle}`;
       if (view === "talk") {
         html += sayAsk(it.oneLiner, it.askBack);
         if (it.tip) html += `<p class="muted small"><b>Before you answer:</b> ${fgInline(it.tip)}</p>`;
-        html += `<section class="card fg-sec"><h3>30-second answer</h3>${fgMd(it.short, V)}</section>`;
-        if (it.talk) html += `<section class="card fg-sec">${fgMd(it.talk, V)}</section>`;
+        html += `<section class="fg-sec"><h3>30-second answer</h3>${fgMd(it.short, V)}</section>`;
+        if (it.talk) html += `<section class="fg-sec">${fgMd(it.talk, V)}</section>`;
       } else {
         if (it.lead) html += `<p class="lead">${fgInline(it.lead, V)}</p>`;
         const facts = [];
         if (it.alsoAsked && it.alsoAsked.length) facts.push(["Also asked", it.alsoAsked.map((a) => `“${esc(a)}”`).join("<br>")]);
         if (it.inBrief) facts.push(["In brief", fgInline(it.inBrief, V)]);
         if (facts.length) html += `<div class="card facts">${facts.map(([l, t]) => `<div class="fact"><span class="lbl">${l}</span><div>${t}</div></div>`).join("")}</div>`;
-        html += `<section class="card fg-sec">${fgMd(it.deep || it.short, V)}</section>`;
-        if (it.otherViews && it.otherViews.length) html += `<section class="card fg-sec"><h3>Other views</h3>${it.otherViews.map((o) => `<p><b>${esc(o.name)}:</b> ${fgInline(o.text, V)}</p>`).join("")}</section>`;
+        html += `<section class="fg-sec">${fgMd(it.deep || it.short, V)}</section>`;
+        if (it.otherViews && it.otherViews.length) html += `<section class="fg-sec"><h3>Other views</h3>${it.otherViews.map((o) => `<p><b>${esc(o.name)}:</b> ${fgInline(o.text, V)}</p>`).join("")}</section>`;
       }
     } else if (secId === "convictions") {
-      html += `<div class="card-meta fg-kind">My Conviction  |  ${esc(it.category || "")}</div><h1>${esc(it.title)}</h1>
+      html += `<div class="eyebrow">My Conviction${it.category ? " / " + esc(it.category) : ""}</div><h1>${esc(it.title)}</h1>
         ${it.summary ? `<p class="lead">${fgInline(it.summary, V)}</p>` : ""}${secs(it.parts)}`;
     } else if (secId === "paths") {
-      html += `<div class="card-meta fg-kind">The Gospel</div><h1>${esc(it.title)}</h1>
+      html += `<div class="eyebrow">The Gospel</div><h1>${esc(it.title)}</h1>
         ${it.summary ? `<div class="lead">${fgMd(it.summary, V)}</div>` : ""}${secs((it.parts || []).filter((x) => !x.detour))}`;
       const side = (it.parts || []).filter((x) => x.detour);
-      if (side.length) html += `<h2>Side steps</h2>${side.map((x) => `<section class="card fg-sec"><h3>${esc(x.heading)}</h3>${sayAsk(x.say, x.ask)}${fgMd(x.body, V)}</section>`).join("")}`;
+      if (side.length) html += `<h2>Side steps</h2>${side.map((x) => `<section class="fg-sec"><h3>${esc(x.heading)}</h3>${sayAsk(x.say, x.ask)}${fgMd(x.body, V)}</section>`).join("")}`;
     } else if (secId === "evidence") {
-      html += `<div class="card-meta fg-kind">Reason to Believe</div><h1>${esc(it.title)}</h1>
+      html += `<div class="eyebrow">Reason to Believe</div><h1>${esc(it.title)}</h1>
         ${it.lead ? `<p class="lead">${fgInline(it.lead, V)}</p>` : ""}
         ${(it.facts || []).length ? `<div class="card facts">${it.facts.map((f) => `<div class="fact"><span class="lbl">${esc(f.label)}</span><div>${fgInline(f.text, V)}</div></div>`).join("")}</div>` : ""}
-        ${secs(it.parts)}${it.tips ? `<section class="card fg-sec"><h3>In conversation</h3>${fgMd(it.tips, V)}</section>` : ""}`;
+        ${secs(it.parts)}${it.tips ? `<section class="fg-sec"><h3>In conversation</h3>${fgMd(it.tips, V)}</section>` : ""}`;
     }
     if (it.verses && it.verses.length) html += `<h2>Key verses</h2>${chips(it.verses)}`;
     if (it.related && it.related.length) {
@@ -729,28 +1078,32 @@
         return FG_SECTION_LABEL[s] ? `<a class="chip" href="#/fg/${s}/${rid}">${esc(rid.replace(/-/g, " "))}</a>` : FG_SITE ? `<a class="chip" target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${esc(r)}">${esc(rid.replace(/-/g, " "))}</a>` : "";
       }).join("")}</div>`;
     }
-    html += `<p class="muted small attr">${it.sources && it.sources.length ? "Sources: " + esc(it.sources.join(", ")) + ". " : ""}From your Field Guide.${FG_SITE ? ` <a target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${secId}/${id}">Open there</a>` : ""}</p>
-      <div class="sheet" id="sheet" hidden></div>`;
+    html += `<p class="attr">${it.sources && it.sources.length ? "Sources: " + esc(it.sources.join(", ")) + ". " : ""}From your Field Guide.${FG_SITE ? ` <a target="_blank" rel="noopener" href="${esc(FG_SITE)}#/${secId}/${id}">Open there</a>` : ""}</p>`;
     $app.innerHTML = html;
     bindVerseButtons(V);
   }
 
-  // ---- router ----
+  // ---------- router ----------
   async function route() {
     const h = location.hash.replace(/^#/, "") || "/";
     const [p, query] = h.split("?");
     const params = new URLSearchParams(query || "");
     const parts = p.split("/").filter(Boolean);
+    closePanel();
     window.scrollTo(0, 0);
     SEQ++;
+    $app.ontouchstart = $app.ontouchend = null;
+    if (parts[0] !== "read") RD = null;
     try {
       if (!parts.length || parts[0] === "search") return await viewSearch(params);
       if (parts[0] === "note") return await viewNote(+parts[1]);
       if (parts[0] === "new") return await viewEdit(null, params);
       if (parts[0] === "edit") return await viewEdit(+parts[1], params);
+      if (parts[0] === "notes" && parts[1] === "book") return await viewBookNotes(+parts[2]);
+      if (parts[0] === "notes") return await viewNotes(params);
       if (parts[0] === "books") return await viewBooks();
       if (parts[0] === "book") return await viewBook(+parts[1]);
-      if (parts[0] === "read") return await viewChapter(+parts[1], +parts[2], params);
+      if (parts[0] === "read") return await viewChapter(+parts[1] || 43, +parts[2] || 1, params);
       if (parts[0] === "word") return await viewWord(String(parts[1]).toUpperCase());
       if (parts[0] === "library") return await viewLibrary();
       if (parts[0] === "fg" && parts[1]) return await viewFGPage(parts[1], parts[2], params);
@@ -761,7 +1114,12 @@
     }
   }
 
+  applySettings();
   window.addEventListener("hashchange", route);
-  fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => (me.signedIn ? route() : showLogin()))
-    .catch(() => { $app.innerHTML = '<div class="empty">Cannot reach the server.</div>'; });
+  fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => {
+    if (!me.signedIn) return showLogin();
+    // Open where you left off, like a Bible on the nightstand.
+    if (!location.hash || location.hash === "#" || location.hash === "#/") { const l = lastRead(); if (l && !sessionStorage.getItem("bn-opened")) { sessionStorage.setItem("bn-opened", "1"); location.replace(`#/read/${l.book}/${l.ch}`); return route(); } }
+    route();
+  }).catch(() => { $app.innerHTML = '<div class="empty">Cannot reach the server.</div>'; });
 })();

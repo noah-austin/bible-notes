@@ -169,6 +169,23 @@
     return out;
   }
 
+  // Like extract(), plus bare "8:3" / "8:3-5" references, which are taken to be in defaultBook
+  // (the book of the note's main passage). Times of day ("10:30 am") are skipped.
+  function extractIn(text, defaultBook) {
+    const out = extract(text);
+    if (!defaultBook) return out;
+    const masked = scan(text, (all) => (extract(all).length ? " ".repeat(all.length) : null));
+    const seen = new Set(out.map((r) => [r.book, r.ch, r.vs, r.ve].join(".")));
+    const rx = /(^|[^\w:.])(\d{1,3}):(\d{1,3})(?:\s*[-\u2013\u2014]\s*(\d{1,3}))?(?![\d:])(?!\s*(?:[ap]\.?m\b))/gi;
+    let m;
+    while ((m = rx.exec(masked))) {
+      const r = { book: defaultBook, ch: +m[2], vs: +m[3], ve: m[4] && +m[4] > +m[3] ? +m[4] : null };
+      const id = [r.book, r.ch, r.vs, r.ve].join(".");
+      if (valid(r) && !seen.has(id)) { seen.add(id); out.push(r); }
+    }
+    return out;
+  }
+
   // Wrap each reference in text: fn(matchedText, firstRef) returns the replacement.
   function linkify(text, fn) {
     return scan(text, (all, num, word, ch, rest) => {
@@ -191,7 +208,7 @@
     return s;
   }
 
-  const api = { BOOKS, NAMES, parse, extract, linkify, format, name, chapters, bookFromQuery };
+  const api = { BOOKS, NAMES, parse, extract, extractIn, linkify, format, name, chapters, bookFromQuery };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Refs = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -3,28 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#14202e">
+  <meta name="theme-color" content="#fbf8f2">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Darash">
   <meta name="robots" content="noindex">
   <title>Darash</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="preload" href="/fonts/literata-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <script>
+    // Apply saved reading settings before first paint (no flash of the wrong theme).
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem("bn-set") || "{}"), t = s.theme || "auto";
+        if (t === "auto") t = matchMedia("(prefers-color-scheme: dark)").matches ? "night" : "paper";
+        document.documentElement.dataset.theme = t;
+        if (s.size) document.documentElement.style.setProperty("--read-size", s.size + "rem");
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="#/">Darash</a>
-    <nav class="top-nav">
-      <a href="#/books" data-nav="books">Books</a>
-      <a href="#/fg" data-nav="fg">Field Guide</a>
-      <a href="#/new" class="btn-new" data-nav="new">New note</a>
-    </nav>
-  </header>
+  <header class="top" id="top"></header>
   <main id="app" class="wrap"><p class="muted">Loading...</p></main>
+  <nav class="tabbar" id="tabbar"></nav>
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="panel" id="panel" role="dialog" hidden></section>
   <script src="/refs.js"></script>
   <script src="/app.js"></script>
 </body>
