@@ -1,4 +1,4 @@
-// Bible Notes: a small personal notes app with verse-aware search.
+// Darash: a small personal notes app with verse-aware search.
 const crypto = require("crypto");
 const path = require("path");
 const express = require("express");
@@ -140,7 +140,7 @@ app.get("/api/export.md", wrap(async (req, res) => {
   ].filter((l, i) => l !== "" || i === 3).join("\n")).join("\n\n---\n\n");
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.md"`);
-  res.send(`# Bible Notes\n\nExported ${new Date().toISOString().slice(0, 10)}, ${notes.length} notes.\n\n${md}\n`);
+  res.send(`# Darash\n\nExported ${new Date().toISOString().slice(0, 10)}, ${notes.length} notes.\n\n${md}\n`);
 }));
 
 // ---- The app itself ----
@@ -148,5 +148,5 @@ app.use(express.static(path.join(__dirname, "public"), { maxAge: 0, index: "inde
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 db.migrate()
-  .then(() => app.listen(PORT, () => console.log(`Bible Notes listening on ${PORT}`)))
+  .then(() => app.listen(PORT, () => console.log(`Darash listening on ${PORT}`)))
   .catch((e) => { console.error("Database setup failed:", e); process.exit(1); });

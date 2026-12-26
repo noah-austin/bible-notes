@@ -1,6 +1,6 @@
 # Notes for Claude
 
-- This is Noah's personal Bible study notebook. The code is public; the notes live only in the Railway Postgres
+- This is Darash, Noah's personal Bible study app (Hebrew darash, "to study," Ezra 7:10). The code is public; the notes live only in the Railway Postgres
   database. Never put note content, the password or the API token in the repo.
 - Reference parsing lives in `public/refs.js` and is shared by the server and browser. If you change it, run
   `node test/refs.test.js`, then call `POST /api/reindex` on the live app so stored references are recomputed.

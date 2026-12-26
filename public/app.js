@@ -1,4 +1,4 @@
-// Bible Notes front end: a small hash-routed single page app.
+// Darash front end: a small hash-routed single page app.
 (function () {
   const $app = document.getElementById("app");
   let META = null;
@@ -86,7 +86,7 @@
   function showLogin() {
     setNav("");
     $app.innerHTML = `<form class="login card" id="login">
-      <h1>Bible Notes</h1>
+      <h1>Darash</h1>
       <div class="field"><label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password" autofocus></div>
       <div class="err" id="err"></div>
       <button class="btn primary" type="submit">Sign in</button>

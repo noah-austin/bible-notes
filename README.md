@@ -1,4 +1,6 @@
-# Bible Notes
+# Darash
+
+Named for the Hebrew *darash*, "to study" (Ezra 7:10: "Ezra had set his heart to study the law of the LORD and to practice it, and to teach His statutes and ordinances in Israel.").
 
 A personal Bible study notebook with verse-aware search. Write notes freely; every reference you type
 ("Rom 8:28", "Matthew 8-10", "Ps 23", "1 Cor 15:3-4") is filed under those verses automatically.
