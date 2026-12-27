@@ -285,6 +285,17 @@ async function orderStudy(name, ids) {
   });
 }
 
+// Rename a study, or merge it into another by giving that one's name (its parts go after the others).
+async function renameStudy(from, to) {
+  to = String(to || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!to || to === from) return to;
+  await tx(async (c) => {
+    const { rows: [m] } = await c.query("SELECT coalesce(max(part), 0) AS p FROM notes WHERE study = $1", [to]);
+    await c.query("UPDATE notes SET study = $2, part = part + $3 WHERE study = $1", [from, to, m.p]);
+  });
+  return to;
+}
+
 async function getCompare(book, ch, vs) {
   const { rows } = await pool.query("SELECT * FROM commentary_compare WHERE book = $1 AND chapter = $2 AND vs = $3", [book, ch, vs]);
   return rows[0] || null;
@@ -498,4 +509,4 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
-module.exports = { STRUCTURAL, studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
+module.exports = { renameStudy, STRUCTURAL, studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };

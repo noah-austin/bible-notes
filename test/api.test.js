@@ -58,6 +58,10 @@ const call = async (p, o = {}) => {
   assert.ok((await call("/studies")).data.studies.some((x) => x.study === S && x.n === 2));
   await call("/studies/" + encodeURIComponent(S) + "/order", { method: "PUT", body: { ids: [p2.id, p1.id] } });
   assert.deepStrictEqual((await call("/studies/" + encodeURIComponent(S))).data.notes.map((x) => x.id), [p2.id, p1.id]);
+  // Renaming carries every part along.
+  const S2 = S + " renamed";
+  assert.strictEqual((await call("/studies/" + encodeURIComponent(S), { method: "PUT", body: { name: S2 } })).data.name, S2);
+  assert.strictEqual((await call("/notes/" + p1.id)).data.study, S2);
   for (const x of [p1, p2]) await call("/notes/" + x.id, { method: "DELETE" });
   console.log("api ok");
 })().catch((e) => { console.error(e); process.exit(1); });

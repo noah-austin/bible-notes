@@ -57,7 +57,7 @@
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/>',
     guide: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
-    down: '<path d="m7 10 5 5 5-5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+    down: '<path d="m7 10 5 5 5-5"/>', up: '<path d="m7 14 5-5 5 5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     ext: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
     tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8 8z"/><circle cx="8" cy="8.5" r="1.3"/>',
@@ -279,6 +279,10 @@
       const r = data.ref;
       head = `<div class="group-h" style="margin-top:6px"><b>${esc(data.label)}</b>
         <span class="row">${r.ch ? `<a class="btn" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Read</a>` : `<a class="btn" href="#/book/${r.book}">Chapters</a>`}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></span></div>`;
+      if (r.ch && r.vs && !r.ch2) {
+        const t = await api(`/text/${r.book}/${r.ch}?${qs({ v: r.vs, ve: r.ve || "" })}`).catch(() => null);
+        if (t && t.text) head += `<div class="passage-text">${esc(t.text)} <span class="faint tiny">${esc(t.translation)}</span></div>`;
+      }
     } else if (data.kind === "text") {
       const kv = data.keyVerses || [], fgN = (data.fieldGuide || []).length, cN = (data.commentary || []).length;
       head = `<h1 style="margin-top:4px">${esc(q)}</h1><p class="muted small">${[plural(data.notes.length, "note"), fgN ? plural(fgN, "Field Guide page") : "", kv.length ? plural(kv.length, "key verse") : "", cN ? plural(cN, "commentary entry", "commentary entries") : ""].filter(Boolean).join(", ")}</p>`
@@ -374,13 +378,13 @@
           <div class="hint">The verses this note is about. It is filed there.</div></div>
         <div class="field"><label for="title">Title</label>
           <input type="text" id="title" placeholder="Optional" value="${esc(n.title)}"></div>
-        <div class="field"><label for="body">Notes</label>
-          <textarea id="body" placeholder="Write freely. Any verse you mention (Rom 8:28, or just 8:3 for this book) links this note to that verse too.">${esc(n.body)}</textarea>
-          <div class="detected" id="detected"></div></div>
         <div class="field"><label for="study">Study</label>
           <input type="text" id="study" placeholder="e.g. Matthew 11: Come to Me" value="${esc(n.study || "")}" list="studylist" autocomplete="off">
           <datalist id="studylist">${(m.studies || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
           <div class="hint">Notes from the same lesson or sermon go in one study, in order. Leave blank for a one-off note.</div></div>
+        <div class="field"><label for="body">Notes</label>
+          <textarea id="body" placeholder="Write freely. Any verse you mention (Rom 8:28, or just 8:3 for this book) links this note to that verse too.">${esc(n.body)}</textarea>
+          <div class="detected" id="detected"></div></div>
         <div class="row field" style="align-items:flex-start">
           <div style="flex:1;min-width:150px"><label for="source">Source</label>
             <select id="source">${m.sources.map((s) => `<option ${s === n.source ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
@@ -486,7 +490,9 @@
   // A study reads like the handout it came from: contents first, or every part in order.
   async function viewStudy(name, params) {
     const view = params.get("view") || "contents";
-    chrome("notes", { left: backBtn("#/notes"), mid: "Study", right: newBtn() });
+    const editing = view === "edit";
+    chrome("notes", { left: backBtn(editing ? studyHref(name) : "#/notes"), mid: editing ? "Arrange study" : "Study",
+      right: editing ? `<button class="icon-btn" id="stsave"><span class="lbl" style="color:var(--gold)">Done</span></button>` : `<a class="icon-btn" href="${studyHref(name)}?view=edit"><span class="lbl">Arrange</span></a>` });
     const d = await api("/studies/" + encodeURIComponent(name));
     const notes = d.notes;
     const refs = notes.flatMap((n) => n.refs.filter((r) => r.main).map((r) => ({ book: r.book, ch: r.ch })));
@@ -495,9 +501,35 @@
     const source = notes[0].source;
     const head = `<div class="eyebrow">${esc(source)}</div><h1>${esc(name)}</h1>
       <div class="note-head"><div class="m">${dots([span ? `<span style="color:var(--gold);font-weight:650">${esc(span)}</span>` : "", plural(notes.length, "part"), esc(date(notes.reduce((a, n) => (n.updated_at > a ? n.updated_at : a), notes[0].updated_at)))])}</div></div>
-      <div class="row" style="margin:12px 0 4px">${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}<a class="btn" href="#/new?${qs({ study: name, source })}">${icon("plus")}Add a part</a></div>
+      <div class="row" style="margin:12px 0 4px">${first && span !== "Topical" ? `<a class="btn" href="#/read/${first.book}/${first.ch}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}<a class="btn" href="#/new?${qs({ study: name, source })}">${icon("plus")}Add a part</a></div>
       <div class="seg" style="margin-top:14px"><a class="${view === "contents" ? "on" : ""}" href="${studyHref(name)}">Contents</a><a class="${view === "all" ? "on" : ""}" href="${studyHref(name)}?view=all">Read it all</a></div>`;
     let body;
+    if (editing) {
+      $app.innerHTML = `<h1>Arrange study</h1>
+        <div class="field"><label for="stname">Name</label><input type="text" id="stname" value="${esc(name)}" list="stlist" autocomplete="off">
+          <datalist id="stlist">${((await meta()).studies || []).filter((x) => x !== name).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+          <div class="hint">Type another study's name to merge this one into it.</div></div>
+        <h2>Order</h2><ol class="arrange" id="arr">${notes.map((n) => `<li data-id="${n.id}"><span class="t">${kindOf(n) ? `<span class="kind">${kindOf(n)}</span>` : ""}${esc(n.title || n.passage || "Untitled")}</span>
+          <button class="icon-btn" data-mv="-1" aria-label="Move up">${icon("up", "sm")}</button><button class="icon-btn" data-mv="1" aria-label="Move down">${icon("down", "sm")}</button></li>`).join("")}</ol>
+        <p class="faint small">To take a note out of the study, open it, choose Edit and clear its Study box.</p>`;
+      const arr = document.getElementById("arr");
+      arr.onclick = (e) => {
+        const b = e.target.closest("[data-mv]"); if (!b) return;
+        const li = b.closest("li");
+        if (+b.dataset.mv < 0 && li.previousElementSibling) arr.insertBefore(li, li.previousElementSibling);
+        else if (+b.dataset.mv > 0 && li.nextElementSibling) arr.insertBefore(li.nextElementSibling, li);
+        li.classList.add("moved"); setTimeout(() => li.classList.remove("moved"), 400);
+      };
+      document.getElementById("stsave").onclick = async () => {
+        const ids = [...arr.children].map((li) => +li.dataset.id);
+        await api("/studies/" + encodeURIComponent(name) + "/order", { method: "PUT", body: { ids } });
+        let to = document.getElementById("stname").value.trim() || name;
+        if (to !== name) to = (await api("/studies/" + encodeURIComponent(name), { method: "PUT", body: { name: to } })).name;
+        META = null; cache.clear(); toast("Saved");
+        location.hash = studyHref(to);
+      };
+      return;
+    }
     if (view === "all") {
       body = notes.map((n, i) => {
         const kind = kindOf(n);

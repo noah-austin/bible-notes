@@ -114,6 +114,6 @@ the same topic, and notes sharing a tag.
 - `GET /api/text/:book/:ch?v=&ve=`: verse text
 - `GET /api/notes/:id/connected`
 - `GET /api/notes-overview`: counts by book (filed, mentioned), source and topic
-- `GET /api/studies`, `GET /api/studies/:name`, `PUT /api/studies/:name/order` (`{ids: [...]}`); notes take `study` and `part`
+- `GET /api/studies`, `GET /api/studies/:name`, `PUT /api/studies/:name` (`{name}` renames or merges), `PUT /api/studies/:name/order` (`{ids: [...]}`); notes take `study` and `part`
 - `GET /api/book/:book/notes`: notes in a book, in Bible order
 - `GET /api/compare/:book/:ch/:v`, `POST` the same to generate (needs `ANTHROPIC_API_KEY`)

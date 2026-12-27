@@ -460,3 +460,7 @@ h2.part-t { text-transform: none; letter-spacing: 0; color: var(--ink); font-wei
   main.wrap { padding-bottom: 60px; }
   .edge-nav.p { left: 92px; }
 }
+.arrange { list-style: none; padding: 0; margin: 6px 0 14px; }
+.arrange li { display: flex; align-items: center; gap: 4px; padding: 8px 0 8px 2px; border-bottom: 1px solid var(--rule-2); transition: background-color 0.3s; }
+.arrange li .t { flex: 1; min-width: 0; font-weight: 600; font-size: 0.95rem; }
+.arrange li.moved { background: var(--gold-soft); }
