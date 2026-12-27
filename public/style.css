@@ -646,3 +646,26 @@ html[data-theme="night"] .cat-sermon-notes { background: #1d2633; color: #9db6dc
 html[data-theme="night"] .dk-tools button.on { background: var(--gold); color: #17130b; border-color: var(--gold); }
 .com-pane .sheet-title { margin-top: 12px; }
 .com-pane .com-entry { scroll-margin-top: 10px; border-radius: 8px; }
+
+/* ---- Study and commentary together ---- */
+.pane-tabs { display: none; flex: none; gap: 4px; padding: 6px 8px 0; background: var(--raised); border-bottom: 1px solid var(--rule); }
+body.both .pane-tabs { display: flex; }
+body.both.three .pane-tabs { display: none; }
+.pane-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none; padding: 7px 10px 8px;
+  border-radius: 9px 9px 0 0; font-size: 0.86rem; font-weight: 650; color: var(--ink-3); }
+.pane-tabs button.on { background: var(--paper); color: var(--ink); }
+.pane-tabs button svg { width: 16px; height: 16px; }
+@media (min-width: 900px) {
+  body.three { --w3: calc((100vw - 84px) / 3); }
+  body.three .desk { width: var(--w3); }
+  body.three .cpane { right: var(--w3); border-left: 1px solid var(--rule); }
+  body.three .dk-split { display: none; }
+  body.three main.wrap, body.three main.wrap.read { margin-left: 0; margin-right: calc(var(--w3) * 2); }
+  body.three .top, body.three.panel-open .top { margin-right: calc(var(--w3) * 2); }
+  body.three .panel { right: calc(var(--w3) * 2); }
+  body.three .edge-nav.n, body.three.panel-open .edge-nav.n { right: calc(var(--w3) * 2 + 8px); }
+  body.three .dk-body { padding-left: 16px; padding-right: 16px; }
+  body.three .scripture { font-size: calc(var(--read-size) * 0.94); }
+  body.three main.wrap.read { padding-left: 16px; padding-right: 16px; }
+  body.three .dk-head .dk-status { display: none; }
+}
