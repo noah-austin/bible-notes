@@ -6,7 +6,7 @@ const Doc = require("./public/doc.js");
 const { pool, tx } = require("./db");
 
 // What kind of study a document is. Shown as a label everywhere it is listed, in this order.
-const CATEGORIES = ["Precept Lesson Answers", "Section Study", "Topical Study", "Sermon Notes", "Life Group", "Ready Men", "Personal", "Other"];
+const CATEGORIES = ["Precept Lesson Answers", "Section Study", "Topical Study", "Sermon Notes", "Life Group", "Ready Men", "Verse Notes", "Other"];
 const SOURCES = CATEGORIES;
 
 const KINDS = ["study", "note"];
@@ -49,9 +49,9 @@ async function migrate() {
       WHEN source = 'Saturday Precept' AND title ~* 'lesson [0-9]+' THEN 'Precept Lesson Answers'
       WHEN source = 'Saturday Precept' THEN 'Section Study'
       WHEN source = 'Sermon' THEN 'Sermon Notes' WHEN source = 'Life group' THEN 'Life Group'
-      WHEN source = 'Personal study' THEN 'Personal' ELSE source END
-    WHERE source IN ('Saturday Precept', 'Sermon', 'Life group', 'Personal study')`);
-  await pool.query("ALTER TABLE docs ALTER COLUMN source SET DEFAULT 'Personal'");
+      WHEN source IN ('Personal study', 'Personal') THEN 'Verse Notes' ELSE source END
+    WHERE source IN ('Saturday Precept', 'Sermon', 'Life group', 'Personal study', 'Personal')`);
+  await pool.query("ALTER TABLE docs ALTER COLUMN source SET DEFAULT 'Verse Notes'");
   const { rows: [d] } = await pool.query("SELECT count(*)::int AS n FROM docs");
   const { rows: [n] } = await pool.query("SELECT count(*)::int AS n FROM notes");
   if (!d.n && n.n) await fromNotes();
@@ -98,7 +98,7 @@ function clean(input, old = {}) {
     title: String(pick("title", "")).trim().slice(0, 300),
     subtitle: String(pick("subtitle", "")).trim().slice(0, 500),
     passage: String(pick("passage", "")).trim().slice(0, 300),
-    source: SOURCES.includes(pick("source", "")) ? pick("source") : old.source || (pick("kind", "") === "note" ? "Personal" : "Section Study"),
+    source: SOURCES.includes(pick("source", "")) ? pick("source") : old.source || (pick("kind", "") === "note" ? "Verse Notes" : "Section Study"),
     tags: (Array.isArray(tags) ? tags : String(tags).split(",")).map((t) => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 30),
     body: String(pick("body", "")).slice(0, 400000),
   };

@@ -638,3 +638,6 @@ html[data-theme="night"] .cat-sermon-notes { background: #1d2633; color: #9db6dc
 .jump a .n { color: var(--ink-3); font-weight: 500; margin-left: 2px; }
 .jump a:active { background: var(--gold-soft); }
 @media (min-width: 900px) { .jump { flex-wrap: wrap; overflow: visible; } }
+.quick { margin: 0 0 8px; }
+.quick textarea { min-height: 84px; margin-bottom: 8px; font-size: 0.98rem; }
+.hgroups + h2 { margin-top: 30px; }

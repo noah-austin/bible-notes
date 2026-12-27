@@ -15,8 +15,8 @@
   kind "note" per passage, keeping his wording.
 - Categories (`docs.source`, `CATEGORIES` in docs.js, shown as a label on every listing): Precept Lesson Answers
   (answers to a Precept workbook lesson; title "Lesson 5: Matthew 8-10"), Section Study (his own study of a
-  passage; title the passage, "Matthew 8-10"), Topical Study, Sermon Notes, Life Group, Ready Men, Personal (quick
-  notes), Other. Kind "note" = a quick jot on a verse; kind "study" = a full printable document.
+  passage; title the passage, "Matthew 8-10"), Topical Study, Sermon Notes, Life Group, Ready Men, Verse Notes (quick
+  jots on a verse, labelled "Note"), Other. Kind "note" = a quick jot on a verse; kind "study" = a full printable document.
 - The old `notes`, `note_refs` and `study_info` tables are left untouched as the backup of the previous version
   (branch `v1-backup`); the first boot of the new version converted them into docs. New work goes in `docs` only.
 - The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 900px;
@@ -26,7 +26,7 @@
 - No emojis or decorative symbols anywhere; icons are inline SVG line drawings (`ICONS` in public/app.js).
 - Visual style (Dec 2026 redesign, modeled on the feel of Olive Tree and VerseMate): reading first. Paper
   background, Literata serif for Scripture and notes, Inter for the interface, gold for notes, teal for links and
-  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Studies, Home, Guide) that becomes a left side rail on wide screens, and
+  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Notebook, Home, Field Guide) that becomes a left side rail on wide screens, and
   one panel (`openPanel`) that slides up on phones and docks right on wide screens. Avoid boxed, blocky layouts:
   use lists with hairline rules (`.list .item`) rather than cards. Themes: paper, sepia, night, auto.
 - Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).

@@ -91,7 +91,7 @@
   const readHref = () => { const l = lastRead(); return l ? `#/read/${l.book}/${l.ch}` : "#/read/43/1"; };
   function chrome(tab, top = {}) {
     document.body.classList.remove("signed-out");
-    const TABS = [["read", "Read", "book", readHref()], ["notes", "Studies", "note", "#/notes"], ["search", "Home", "home", "#/"], ["fg", "Field Guide", "guide", "#/fg"]];
+    const TABS = [["read", "Read", "book", readHref()], ["notes", "Notebook", "note", "#/notes"], ["search", "Home", "home", "#/"], ["fg", "Field Guide", "guide", "#/fg"]];
     $tabs.innerHTML = TABS.map(([id, label, ic, href]) => `<a href="${href}" class="${id === tab ? "on" : ""}">${icon(ic)}<span>${label}</span></a>`).join("");
     $top.innerHTML = `<div class="slot">${top.left || ""}</div><div class="mid">${top.mid || ""}</div><div class="slot r">${top.right || ""}</div>`;
     $app.className = "wrap" + (top.read ? " read" : "");
@@ -183,8 +183,8 @@
     return words.length ? html.replace(new RegExp("(" + words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>") : html;
   };
   // Categories: what kind of study each document is.
-  const CATS = ["Precept Lesson Answers", "Section Study", "Topical Study", "Sermon Notes", "Life Group", "Ready Men", "Personal", "Other"];
-  const CAT_SHORT = { "Precept Lesson Answers": "Lesson Answers", "Topical Study": "Topical", "Sermon Notes": "Sermon" };
+  const CATS = ["Precept Lesson Answers", "Section Study", "Topical Study", "Sermon Notes", "Life Group", "Ready Men", "Verse Notes", "Other"];
+  const CAT_SHORT = { "Precept Lesson Answers": "Lesson Answers", "Topical Study": "Topical", "Sermon Notes": "Sermon", "Verse Notes": "Note" };
   const catKey = (c) => String(c || "Other").toLowerCase().replace(/[^a-z]+/g, "-");
   const catBadge = (c) => `<span class="cat cat-${catKey(c)}">${esc(CAT_SHORT[c] || c || "Other")}</span>`;
   // Lesson answers in lesson order, other studies in Bible order, then by title.
@@ -309,7 +309,7 @@
   // ---------- studies library ----------
   async function viewStudies(params) {
     const tag = params.get("tag") || "", by = tag ? "studies" : params.get("by") || "studies";
-    chrome("notes", { mid: "Studies", right: newBtn() });
+    chrome("notes", { mid: "Notebook", right: newBtn() });
     const [m, data] = await Promise.all([meta(), api("/docs?" + qs({ tag }))]);
     const tabs = [["studies", "Studies"], ["notes", "Notes"], ["bible", "By book"], ["topics", "Topics"]];
     let body = "";
@@ -332,7 +332,7 @@
     } else {
       body = m.topics.length ? `<div class="chips">${m.topics.map((t) => `<a class="chip" href="#/notes?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : `<div class="empty">No topics yet. Add some in a study's details.</div>`;
     }
-    $app.innerHTML = `<div class="row between"><h1>Studies</h1><button class="btn" data-new>${icon("plus")}New study</button></div>
+    $app.innerHTML = `<div class="row between"><h1>Notebook</h1><button class="btn" data-new>${icon("plus")}New study</button></div>
       <div class="seg">${tabs.map(([k, l]) => `<a class="${k === by ? "on" : ""}" href="#/notes${k === "studies" ? "" : "?by=" + k}">${l}</a>`).join("")}</div>${body}`;
     $app.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => newStudy("")));
     bindJump($app);
@@ -650,7 +650,7 @@
   const KEYS = [
     ["Cmd K", "Go to a passage, or search"], ["/", "Search"], ["Left / Right", "Previous / next chapter"],
     ["Cmd E", "Switch the study between Read and Edit"], ["Cmd S", "Save now (it also saves as you type)"], ["Cmd \\", "Close or reopen the study"],
-    ["N", "New study"], ["1  2  3  4", "Read, Studies, Home, Guide"], ["Esc", "Close a panel"],
+    ["N", "New study"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
     ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8", "Bullets"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
   ];
   function openKeys() {
@@ -1026,7 +1026,7 @@
         const ins = DK.doc ? `<div class="to-desk"><div class="faint tiny">Into ${deskTarget()}</div><div class="row">
             <button class="btn primary" data-ins="quote">${icon("plus")}Quote the verse</button><button class="btn" data-ins="ref">Insert ${esc(label)}</button></div></div>` : "";
         return ins + (d.sections.length ? `<h2>In your studies</h2>${hitGroups(d.sections)}` : "")
-          + `<form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
+          + `<h2>Quick note</h2><form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
             <div class="row"><button class="btn ${DK.doc ? "" : "primary"}" id="quicksave">Save note</button><button class="btn" type="button" id="newst">${icon("plus")}New study on ${esc(label)}</button></div></form>`
           + fgList(d.fieldGuide, "In your Field Guide");
       },
@@ -1066,7 +1066,7 @@
           if (!body || btn.disabled) return;
           btn.disabled = true;
           try {
-            await api("/docs", { method: "POST", any: true, body: { kind: "note", passage: label, title: label, body, source: "Personal" } });
+            await api("/docs", { method: "POST", any: true, body: { kind: "note", passage: label, title: label, body, source: "Verse Notes" } });
             META = null; toast("Saved"); closePanel();
             if (RD && RD.book === book && RD.ch === ch) route();
           } catch (err) { btn.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
