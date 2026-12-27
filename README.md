@@ -85,8 +85,8 @@ Set `FIELD_GUIDE_URL` to the Field Guide's address for "Open there" links.
 ## Reading and connections
 
 The app opens where you left off. **Read** shows the English text (Berean Standard Bible, public domain, in
-`english/`, built by `tools/build_english.py`) in a serif reading layout. Verses with notes have a dotted gold
-underline and a count where each note's passage begins; Field Guide pages are counted in teal. The **Aa** button sets
+`english/`, built by `tools/build_english.py`) in a serif reading layout. A small gold mark sits by the verse number
+where a note's passage begins (teal for Field Guide pages), and studies filed on the chapter are linked at the top. The **Aa** button sets
 text size, theme (paper, sepia, night, auto) and whether your notes show right under their verses.
 
 - **Tap a word** to see the Greek or Hebrew behind it: the form, transliteration, parsing, dictionary entry,

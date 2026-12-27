@@ -498,4 +498,4 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
-module.exports = { studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
+module.exports = { STRUCTURAL, studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };

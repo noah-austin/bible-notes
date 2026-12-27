@@ -189,7 +189,7 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .bvn { display: inline-block; text-decoration: none; line-height: 1; font-family: var(--sans); font-size: 0.6em; font-weight: 700; color: var(--gold); vertical-align: 0.5em; margin: 0 3px 0 2px; cursor: pointer; padding: 2px; user-select: none; }
 .w { cursor: pointer; border-radius: 3px; }
 .w.hit { background: var(--gold-soft); box-shadow: 0 0 0 2px var(--gold-soft); }
-.bv.has-note { text-decoration: underline dotted; text-decoration-color: var(--note-line); text-decoration-thickness: 1.5px; text-underline-offset: 0.28em; }
+
 .bv.sel, .bv.focus { background-color: var(--gold-soft); }
 .mk { display: inline-block; text-decoration: none; line-height: 1.3; font-family: var(--sans); font-size: 0.58em; font-weight: 700; vertical-align: 0.55em; margin-left: 3px; padding: 1px 5px; border-radius: 999px; cursor: pointer; user-select: none; }
 .mk.note { color: var(--gold); background: var(--gold-soft); }
@@ -428,3 +428,35 @@ h2.part-t { text-transform: none; letter-spacing: 0; color: var(--ink); font-wei
 .ptext summary { cursor: pointer; list-style: none; display: inline-flex; gap: 6px; align-items: center; font-size: 0.86rem; font-weight: 600; color: var(--teal); padding: 4px 0; }
 .ptext summary::-webkit-details-marker { display: none; }
 .ptext[open] summary { margin-bottom: 6px; }
+
+/* ---- Reading: note marks by the verse number, studies on the chapter, first-run tip ---- */
+.bvn.has { color: var(--gold); }
+.nm { display: inline-flex; align-items: center; gap: 1px; margin-left: 3px; padding: 1px 4px; border-radius: 6px; background: var(--gold-soft); color: var(--gold); font-size: 0.95em; vertical-align: 0.05em; }
+.nm.fg { background: var(--teal-soft); color: var(--teal); }
+.nm svg.i.xs { width: 11px; height: 11px; stroke-width: 2.2; }
+.ch-studies { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 18px; }
+.ch-studies a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--rule-2); color: var(--ink); font-family: var(--sans); }
+.ch-studies a > svg:first-child { color: var(--teal); flex: none; }
+.ch-studies a > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ch-studies b { font-weight: 650; font-size: 0.93rem; line-height: 1.3; }
+.ch-studies .faint { font-size: 0.78rem; color: var(--ink-3); margin-top: 2px; }
+.tip { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-family: var(--sans); font-size: 0.84rem; line-height: 1.4; color: var(--ink-2);
+  background: var(--teal-soft); border-radius: 12px; padding: 10px 14px; margin: 0 0 18px; }
+.tip .linkish { color: var(--teal); font-weight: 650; white-space: nowrap; }
+.ch-meta a svg.i.xs { margin-left: 3px; vertical-align: -1px; }
+.item.row-item > svg.i:first-child { color: var(--ink-3); flex: none; }
+
+/* ---- Wide screens: the tab bar becomes a side rail ---- */
+@media (min-width: 900px) {
+  body { padding-left: 84px; }
+  .tabbar { top: 0; bottom: 0; left: 0; right: auto; width: 84px; height: auto; flex-direction: column; justify-content: flex-start; gap: 6px;
+    padding: calc(var(--top-h) + 14px) 0 0; border-top: 0; border-right: 1px solid var(--rule-2); background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .tabbar::before { content: "Darash"; position: absolute; top: 0; left: 0; right: 0; height: var(--top-h); display: flex; align-items: center; justify-content: center;
+    font-family: var(--serif); font-weight: 700; font-size: 1.05rem; color: var(--ink); border-bottom: 1px solid var(--rule-2); }
+  .tabbar a { flex: none; height: 64px; margin: 0 8px; border-radius: 12px; font-size: 0.72rem; }
+  .tabbar a:hover { background: var(--raised); color: var(--ink); }
+  .tabbar a.on { background: var(--gold-soft); }
+  body.panel-open .tabbar { right: auto; }
+  main.wrap { padding-bottom: 60px; }
+  .edge-nav.p { left: 92px; }
+}

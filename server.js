@@ -91,7 +91,7 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
 const opts = (q) => ({ source: q.source || "", tag: q.tag || "", study: q.study || "", limit: q.limit });
 
 app.get("/api/meta", wrap(async (req, res) => {
-  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts(), studies: (await db.studies()).studies.map((s) => s.study) });
+  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts(), studies: (await db.studies()).studies.map((s) => s.study), topics: (await db.tags()).filter((t) => !db.STRUCTURAL.test(t.tag)) });
 }));
 app.get("/api/notes", wrap(async (req, res) => {
   if (req.query.q && String(req.query.q).trim()) {
@@ -187,7 +187,7 @@ app.get("/api/read/:book/:ch", wrap(async (req, res) => {
   }
   res.json({
     book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: { name: english.NAME, short: english.SHORT },
-    items: english.chapter(b, c) || [], notes: notes.map(lite), byVerse, words: align.chapter(b, c),
+    items: english.chapter(b, c) || [], notes: notes.map((n) => ({ ...lite(n), main: !!n.is_main })), byVerse, words: align.chapter(b, c),
     fieldGuide: fg.forPassage(b, c, null, null), fgCounts: fg.verseCounts(b, c),
   });
 }));
@@ -227,7 +227,7 @@ app.put("/api/studies/:name/order", wrap(async (req, res) => {
 // ---- Notes library ----
 app.get("/api/notes-overview", wrap(async (req, res) => {
   const o = await db.overview();
-  res.json({ ...o, books: o.books.map((b) => ({ ...b, name: Refs.name(b.book) })), tags: await db.tags() });
+  res.json({ ...o, books: o.books.map((b) => ({ ...b, name: Refs.name(b.book) })), tags: (await db.tags()).filter((t) => !db.STRUCTURAL.test(t.tag)) });
 }));
 app.get("/api/book/:book/notes", wrap(async (req, res) => {
   const b = +req.params.book;

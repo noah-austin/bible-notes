@@ -13,7 +13,7 @@
 - No emojis or decorative symbols anywhere; icons are inline SVG line drawings (`ICONS` in public/app.js).
 - Visual style (Dec 2026 redesign, modeled on the feel of Olive Tree and VerseMate): reading first. Paper
   background, Literata serif for Scripture and notes, Inter for the interface, gold for notes, teal for links and
-  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Notes, Search, Guide), and
+  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Notes, Home, Guide) that becomes a left side rail on wide screens, and
   one panel (`openPanel`) that slides up on phones and docks right on wide screens. Avoid boxed, blocky layouts:
   use lists with hairline rules (`.list .item`) rather than cards. Themes: paper, sepia, night, auto.
 - Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).
