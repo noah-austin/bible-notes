@@ -65,5 +65,29 @@ const call = async (p, o = {}) => {
   await call("/studies/" + encodeURIComponent(S2), { method: "PUT", body: { subtitle: "A test subtitle" } });
   assert.strictEqual((await call("/studies/" + encodeURIComponent(S2))).data.subtitle, "A test subtitle");
   for (const x of [p1, p2]) await call("/notes/" + x.id, { method: "DELETE" });
+
+  // Documents: one study, its "## " sections filed under the verses they name.
+  const doc = (await call("/docs", { method: "POST", body: { title: "Matthew 6 test", passage: "Matthew 6", body: "Intro, see Luke 11:2.\n\n## Verses 2-4: Giving\n\n> **v. 3** \"do not let your left hand know\"\n\n- point, compare 5:48\n\n## 7:7-11: Asking\n\n**Application:** ask." } })).data;
+  assert.strictEqual(doc.kind, "study");
+  let v = (await call("/verse/40/6/3")).data;
+  const sec = v.sections.find((h) => h.doc === doc.id);
+  assert.ok(sec && sec.main && sec.heading === "Verses 2-4: Giving" && sec.anchor === "verses-2-4-giving", "section filed at 6:2-4");
+  v = (await call("/verse/40/7/9")).data;
+  assert.ok(v.sections.some((h) => h.doc === doc.id && h.heading === "7:7-11: Asking"));
+  v = (await call("/verse/40/5/48")).data;
+  assert.ok(v.sections.some((h) => h.doc === doc.id && !h.main), "a mention links but is not main");
+  const rd6 = (await call("/read/40/6")).data;
+  assert.ok(rd6.docs.starts[2].some((x) => x.doc === doc.id));
+  let sr = (await call("/search?q=" + encodeURIComponent("left hand"))).data;
+  assert.ok(sr.hits.some((h) => h.doc === doc.id && h.anchor === "verses-2-4-giving"));
+  sr = (await call("/search?q=" + encodeURIComponent("Mt 6:3"))).data;
+  assert.strictEqual(sr.kind, "ref");
+  // A stale save from another device is refused.
+  assert.strictEqual((await call("/docs/" + doc.id, { method: "PUT", body: { body: "x", base: "2000-01-01T00:00:00Z" } })).status, 409);
+  const up = (await call("/docs/" + doc.id, { method: "PUT", body: { body: "## John 3:16\n\nLove.", base: doc.updated_at } })).data;
+  assert.strictEqual(up.title, "Matthew 6 test");
+  assert.ok((await call("/verse/43/3/16")).data.sections.some((h) => h.doc === doc.id));
+  assert.ok(!(await call("/verse/40/6/3")).data.sections.some((h) => h.doc === doc.id && h.heading), "old section filing removed");
+  assert.strictEqual((await call("/docs/" + doc.id, { method: "DELETE" })).status, 200);
   console.log("api ok");
 })().catch((e) => { console.error(e); process.exit(1); });

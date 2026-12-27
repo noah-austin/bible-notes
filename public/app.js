@@ -67,6 +67,8 @@
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     layers: '<path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
     grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.8 3.8-5.5 7-5.5s6 1.7 7 5.5"/>',
   };
   const icon = (n, cls) => `<svg class="i ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
@@ -89,13 +91,13 @@
   const readHref = () => { const l = lastRead(); return l ? `#/read/${l.book}/${l.ch}` : "#/read/43/1"; };
   function chrome(tab, top = {}) {
     document.body.classList.remove("signed-out");
-    const TABS = [["read", "Read", "book", readHref()], ["notes", "Notes", "note", "#/notes"], ["search", "Home", "home", "#/"], ["fg", "Guide", "guide", "#/fg"]];
+    const TABS = [["read", "Read", "book", readHref()], ["notes", "Studies", "note", "#/notes"], ["search", "Home", "home", "#/"], ["fg", "Guide", "guide", "#/fg"]];
     $tabs.innerHTML = TABS.map(([id, label, ic, href]) => `<a href="${href}" class="${id === tab ? "on" : ""}">${icon(ic)}<span>${label}</span></a>`).join("");
     $top.innerHTML = `<div class="slot">${top.left || ""}</div><div class="mid">${top.mid || ""}</div><div class="slot r">${top.right || ""}</div>`;
     $app.className = "wrap" + (top.read ? " read" : "");
   }
   const backBtn = (fallback) => `<button class="icon-btn" data-act="back" data-fallback="${esc(fallback || "#/")}" aria-label="Back">${icon("left")}</button>`;
-  const newBtn = (passage) => `<a class="icon-btn" href="#/new${passage ? "?" + qs({ passage }) : ""}" aria-label="New note">${icon("plus")}</a>`;
+  const newBtn = (passage) => `<a class="icon-btn" href="#/new${passage ? "?" + qs({ passage }) : ""}" aria-label="New study" title="New study (N)">${icon("plus")}</a>`;
   $top.addEventListener("click", (e) => {
     const b = e.target.closest("[data-act]");
     if (!b) return;
@@ -136,84 +138,63 @@
   })();
 
   // ---------- text rendering ----------
-  // Light formatting: paragraphs, "- " bullets, "# " headings, "> " quotes, **bold**, *italic*, linked references.
+  // Light formatting: paragraphs, "- " bullets, "### " headings, "> " verse boxes, **bold**, *italic*, linked references.
+  const inlineMd = (s) => Refs.linkify(esc(s), (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch || 1}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>");
   function render(text) {
-    const inline = (s) => Refs.linkify(esc(s), (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch || 1}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`)
-      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>");
     const out = [];
-    let list = null, para = [];
+    let list = null, para = [], quote = null;
     const flush = () => {
-      if (para.length) out.push(/^\*\*(Application|Apply|Pray):?\*\*/i.test(para[0]) ? `<div class="app">${para.map(inline).join("<br>")}</div>` : "<p>" + para.map(inline).join("<br>") + "</p>");
-      para = [];
-      if (list) { out.push("<ul>" + list.map((l) => "<li>" + inline(l) + "</li>").join("") + "</ul>"); list = null; }
+      if (para.length) out.push(/^\*\*(Application|Apply|Pray)\b[^*]*\*\*/i.test(para[0]) ? `<div class="app">${para.map(inlineMd).join("<br>")}</div>` : "<p>" + para.map(inlineMd).join("<br>") + "</p>");
+      if (list) out.push("<ul>" + list.map((l) => "<li>" + inlineMd(l) + "</li>").join("") + "</ul>");
+      if (quote) out.push("<blockquote>" + quote.map(inlineMd).join("<br>") + "</blockquote>");
+      para = []; list = null; quote = null;
     };
     String(text || "").split(/\r?\n/).forEach((line) => {
       const t = line.trim();
       if (!t) return flush();
       let m;
-      if ((m = t.match(/^[-*]\s+(.*)/))) { if (para.length) { const l = list; list = null; flush(); list = l; } (list = list || []).push(m[1]); return; }
-      if (list) flush();
-      if ((m = t.match(/^#{1,3}\s+(.*)/))) { flush(); out.push("<h3>" + inline(m[1]) + "</h3>"); return; }
-      if ((m = t.match(/^>\s?(.*)/))) { flush(); out.push("<blockquote>" + inline(m[1]) + "</blockquote>"); return; }
+      if ((m = t.match(/^[-*]\s+(.*)/))) { if (!list) flush(); (list = list || []).push(m[1]); return; }
+      if ((m = t.match(/^>\s?(.*)/))) { if (!quote) flush(); (quote = quote || []).push(m[1]); return; }
+      if (list || quote) flush();
+      if ((m = t.match(/^#{1,4}\s+(.*)/))) { flush(); out.push("<h3>" + inlineMd(m[1]) + "</h3>"); return; }
       para.push(t);
     });
     flush();
     return out.join("");
   }
 
-  function snippet(n, q) {
-    if (n.body == null) return esc(n.snippet || "");
-    const text = String(n.body || "").split(/\r?\n/).map((l) => l.trim().replace(/^(#{1,3}|[-*]|>)\s+/, ""))
-      .join(" ").replace(/\*\*?/g, "").replace(/\s+/g, " ").trim();
-    let i = 0;
+  // ---------- documents ----------
+  // A study is one document. "## " headings start its sections; each is filed under the verses it names.
+  const docHref = (id, anchor) => `#/doc/${id}${anchor && anchor !== "top" ? "?at=" + encodeURIComponent(anchor) : ""}`;
+  const docName = (d) => d.title || d.passage || "Untitled";
+  // The study read like the printed sheet. Each section heading gets a button that opens its verses beside it.
+  function renderDoc(d) {
+    const ctx = Doc.context(d.passage);
+    return Doc.sections(d.body).map((s) => {
+      if (!s.heading) return render(s.text);
+      const r = Doc.headingRefs(s.heading, ctx)[0];
+      const go = r ? `<a class="h-go" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs + "&open=0" : ""}" title="Open ${esc(Refs.format(r))} in the Bible">${icon("book", "sm")}</a>` : "";
+      return `<h2 class="sheet-h" id="s-${esc(s.anchor)}"><span>${DocEditor.inline(s.heading)}</span>${go}</h2>` + render(s.text);
+    }).join("");
+  }
+  const markWords = (html, q) => {
     const words = String(q || "").toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-    for (const w of words) { const j = text.toLowerCase().indexOf(w); if (j >= 0) { i = Math.max(0, j - 60); break; } }
-    let s = esc(text.slice(i, i + 220)) + (text.length > i + 220 ? "..." : "");
-    if (i > 0) s = "..." + s;
-    if (words.length) s = s.replace(new RegExp("(" + words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>");
-    return s;
+    return words.length ? html.replace(new RegExp("(" + words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>") : html;
+  };
+  // One study or note in a list.
+  function docItem(d, o = {}) {
+    return `<a class="item" href="${docHref(d.id)}"><div class="t study-t">${esc(docName(d))}</div>${d.subtitle ? `<div class="sub-l">${esc(d.subtitle)}</div>` : ""}
+      <div class="m">${dots([d.passage && d.passage !== d.title ? `<span class="on">${esc(d.passage)}</span>` : "", d.sections ? plural(d.sections, "section") : "", o.source ? esc(d.source) : "", esc(date(d.updated_at))])}</div>
+      ${!d.sections && d.preview ? `<div class="s">${esc(d.preview)}</div>` : ""}</a>`;
   }
-
-  // What kind of note this is, from its tags: an overview, a word study, homework answers.
-  function kindOf(n) {
-    const k = kindRaw(n);
-    return k && String(n.title || "").toLowerCase().includes(k.toLowerCase().slice(0, 8)) ? "" : k;
-  }
-  function kindRaw(n) {
-    const t = n.tags || [];
-    if (t.includes("overview")) return "Overview";
-    if (t.includes("word-study")) return "Word study";
-    if (t.includes("homework")) return "Homework";
-    return "";
-  }
-  const studyHref = (name) => "#/study/" + encodeURIComponent(name);
-  // A short label for the passages a study covers: "Matthew 6", "Matthew 8-10", "John 11, 14", "9 books".
-  function spanLabel(refs) {
-    const byBook = new Map();
-    for (const r of refs || []) { if (!byBook.has(r.book)) byBook.set(r.book, new Set()); byBook.get(r.book).add(r.ch); }
-    if (!byBook.size) return "";
-    if (byBook.size > 2) return "Topical";
-    return [...byBook].map(([b, chs]) => {
-      const c = [...chs].sort((x, y) => x - y);
-      const runs = [];
-      for (const x of c) { const last = runs[runs.length - 1]; if (last && x === last[1] + 1) last[1] = x; else runs.push([x, x]); }
-      return `${Refs.name(b)} ${runs.map(([a, z]) => (a === z ? a : a + "-" + z)).join(", ")}`;
-    }).join("; ");
-  }
-
-  // One note in a list. "at" overrides the gold passage label (e.g. "6:1-4" inside a book list).
-  // Shows the note's study (or its source), so you can tell where it came from.
-  function noteItem(n, q, at, o = {}) {
-    const main = (n.refs || []).filter((r) => r.main).map(refLabel);
-    const title = n.title || n.passage || main[0] || "Untitled note";
-    const where = at || (n.passage && n.passage !== title ? n.passage : "");
-    const kind = kindOf(n);
-    const s = snippet(n, q);
-    const from = o.noStudy ? "" : n.study ? `${icon("layers", "xs")}${esc(n.study)}` : esc(n.source);
-    return `<a class="item" href="#/note/${n.id}"><div class="t">${kind ? `<span class="kind">${kind}</span>` : ""}${esc(title)}</div>
-      <div class="m">${dots([where ? `<span class="on">${esc(where)}</span>` : "", o.date ? esc(date(n.updated_at)) : "", o.topics ? `<span class="k">${esc(o.topics.join(", "))}</span>` : ""])}</div>
-      ${from ? `<div class="from">${from}</div>` : ""}
-      ${s ? `<div class="s">${s}</div>` : ""}</a>`;
+  // One section of a study (a search or verse hit), opened at that section.
+  function hitItem(h, q, o = {}) {
+    const top = !h.heading;
+    return `<a class="item" href="${docHref(h.doc, h.anchor)}" data-doc="${h.doc}" data-anchor="${esc(h.anchor)}">
+      <div class="t">${esc(top ? docName(h) : h.heading)}</div>
+      <div class="m">${dots([h.at && !o.noAt ? `<span class="on">${esc(h.at)}</span>` : "", top ? (h.kind === "note" ? "Note" : "Study") : `<span class="k">${esc(docName(h))}</span>`])}</div>
+      ${h.preview ? `<div class="s">${markWords(esc(h.preview), q)}</div>` : ""}</a>`;
   }
 
   async function meta() {
@@ -244,339 +225,413 @@
 
   // ---------- home and search ----------
   async function viewSearch(params) {
-    const q = params.get("q") || "", source = params.get("source") || "", tag = params.get("tag") || "";
-    const filtering = q || source || tag;
-    chrome("search", { mid: filtering ? "Search" : '<span style="font-family:var(--serif);font-size:1.15rem">Darash</span>', right: newBtn() });
-    const m = await meta();
-    const link = (o) => "#/search?" + qs({ q, source, tag, ...o });
+    const q = (params.get("q") || "").trim();
+    chrome("search", { mid: q ? "Search" : '<span style="font-family:var(--serif);font-size:1.15rem">Darash</span>', right: newBtn() });
     $app.innerHTML = `
-      <form class="searchbar" id="sf">${icon("search", "sm")}<input type="search" id="q" placeholder="Verse or topic: Rom 8:28, assurance" value="${esc(q)}" autocomplete="off" enterkeyhint="search"></form>
-      ${filtering ? `<div class="chips">${source ? `<a class="chip on" href="${link({ source: "" })}">${esc(source)} ${icon("x", "sm")}</a>` : ""}${tag ? `<a class="chip on" href="${link({ tag: "" })}">#${esc(tag)} ${icon("x", "sm")}</a>` : ""}</div>` : ""}
+      <form class="searchbar" id="sf">${icon("search", "sm")}<input type="search" id="q" placeholder="Verse or topic: Rom 8:28, assurance" value="${esc(q)}" autocomplete="off" enterkeyhint="search"><kbd class="hint-k">/</kbd></form>
       <div id="results"><p class="muted small">Loading...</p></div>`;
     document.getElementById("sf").onsubmit = (e) => {
       e.preventDefault();
       const v = document.getElementById("q").value.trim();
-      location.hash = v || source || tag ? "#/search?" + qs({ q: v, source, tag }) : "#/";
+      location.hash = v ? "#/search?" + qs({ q: v }) : "#/";
     };
-    const data = await api("/notes?" + qs({ q, source, tag }));
     const $r = document.getElementById("results");
-    if (data.kind === "recent" && !source && !tag) {
+    if (!q) {
+      const [m, st, nt] = await Promise.all([meta(), api("/docs?kind=study&limit=8"), api("/docs?kind=note&limit=5")]);
       const last = lastRead();
-      const st = await api("/studies").catch(() => ({ studies: [] }));
-      const studyRow = (x) => `<a class="item row-item" href="${studyHref(x.study)}"><div style="min-width:0"><div class="t study-t">${esc(x.study)}</div>${x.subtitle ? `<div class="sub-l">${esc(x.subtitle)}</div>` : ""}
-          <div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "section"), esc(x.source)])}</div></div>${icon("right", "sm")}</a>`;
-      const loose = data.notes.filter((n) => !n.study).slice(0, 4);
-      $r.innerHTML = (last ? `<a class="continue" href="#/read/${last.book}/${last.ch}"><div><div class="eyebrow">Continue reading</div><div class="ref">${esc(last.label)}</div></div>${icon("right")}</a>` : "")
-        + (st.studies.length ? `<div class="group-h"><h2 style="margin:0">Your studies</h2><a href="#/notes">All ${st.studies.length}</a></div><div class="list">${st.studies.slice(0, 5).map(studyRow).join("")}</div>` : "")
-        + (loose.length ? `<div class="group-h"><h2 style="margin:0">Single notes</h2><a href="#/notes?by=recent">Recent</a></div><div class="list">${loose.map((n) => noteItem(n, "", "", { date: true, noStudy: true })).join("")}</div>` : "")
-        + (!st.studies.length && !data.notes.length ? `<div class="empty">No notes yet. Open a chapter, tap a verse number and write your first one.</div>` : "")
-        + (m.topics.length ? `<h2>Topics</h2><div class="chips">${m.topics.slice(0, 14).map((t) => `<a class="chip" href="#/search?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : "")
+      const open = load("bn-desk", null);
+      const cont = (last ? `<a class="continue" href="#/read/${last.book}/${last.ch}"><div><div class="eyebrow">Continue reading</div><div class="ref">${esc(last.label)}</div></div>${icon("right")}</a>` : "")
+        + (open && DK.doc && DK.id === open.id ? `<a class="continue study" href="${docHref(DK.id)}"><div><div class="eyebrow">Open study</div><div class="ref">${esc(docName(DK.doc))}</div></div>${icon("right")}</a>` : "");
+      $r.innerHTML = (cont ? `<div class="conts">${cont}</div>` : "")
+        + `<div class="group-h"><h2 style="margin:0">Studies</h2><span class="row" style="gap:14px"><button class="linkish small" data-new>New study</button><a href="#/notes">All</a></span></div>`
+        + (st.docs.length ? `<div class="list">${st.docs.map((d) => docItem(d)).join("")}</div>` : `<div class="empty">No studies yet. <button class="linkish" data-new>Start one</button>.</div>`)
+        + (nt.docs.length ? `<div class="group-h"><h2 style="margin:0">Notes</h2><a href="#/notes?by=notes">All</a></div><div class="list">${nt.docs.map((d) => docItem(d)).join("")}</div>` : "")
+        + (m.topics.length ? `<h2>Topics</h2><div class="chips">${m.topics.slice(0, 16).map((t) => `<a class="chip" href="#/notes?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : "")
         + `<h2>Library</h2><div class="list">
             <a class="item row-item" href="#/books">${icon("grid")}<div class="t" style="flex:1">Books of the Bible</div>${icon("right", "sm")}</a>
             <a class="item row-item" href="#/library">${icon("layers")}<div class="t" style="flex:1">Commentaries</div>${icon("right", "sm")}</a>
             <a class="item row-item" href="#/fg">${icon("guide")}<div class="t" style="flex:1">Field Guide</div>${icon("right", "sm")}</a></div>`
-        + `<p class="attr row"><a href="/api/export.md">Export notes (Markdown)</a><span class="dot"></span><a href="/api/export.json">Backup (JSON)</a><span class="dot"></span><button class="linkish" id="signout" style="font-size:inherit">Sign out</button></p>`;
-      const so = document.getElementById("signout");
-      so.onclick = async () => { await api("/logout", { method: "POST" }).catch(() => {}); showLogin(); };
+        + `<p class="attr row"><a href="/api/export.md">Export (Markdown)</a><span class="dot"></span><a href="/api/export.json">Backup (JSON)</a><span class="dot"></span><button class="linkish" data-keys style="font-size:inherit">Keyboard shortcuts</button><span class="dot"></span><button class="linkish" id="signout" style="font-size:inherit">Sign out</button></p>`;
+      $r.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => newStudy("")));
+      $r.querySelector("[data-keys]").onclick = openKeys;
+      document.getElementById("signout").onclick = async () => { await flushSave(); await api("/logout", { method: "POST" }).catch(() => {}); showLogin(); };
       return;
     }
-    let head = "";
+    const data = await api("/search?" + qs({ q }));
     if (data.kind === "ref") {
       const r = data.ref;
-      head = `<div class="group-h" style="margin-top:6px"><b>${esc(data.label)}</b>
-        <span class="row">${r.ch ? `<a class="btn" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Read</a>` : `<a class="btn" href="#/book/${r.book}">Chapters</a>`}<a class="btn" href="#/new?${qs({ passage: data.label })}">Add note</a></span></div>`;
-      if (r.ch && r.vs && !r.ch2) {
-        const t = await api(`/text/${r.book}/${r.ch}?${qs({ v: r.vs, ve: r.ve || "" })}`).catch(() => null);
-        if (t && t.text) head += `<div class="passage-text">${esc(t.text)} <span class="faint tiny">${esc(t.translation)}</span></div>`;
-      }
-    } else if (data.kind === "text") {
-      const kv = data.keyVerses || [], fgN = (data.fieldGuide || []).length, cN = (data.commentary || []).length;
-      head = `<h1 style="margin-top:4px">${esc(q)}</h1><p class="muted small">${[plural(data.notes.length, "note"), fgN ? plural(fgN, "Field Guide page") : "", kv.length ? plural(kv.length, "key verse") : "", cN ? plural(cN, "commentary entry", "commentary entries") : ""].filter(Boolean).join(", ")}</p>`
-        + (kv.length ? `<h2>Key verses</h2><div class="list">${kv.map((k) => `<a class="item" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><div class="t" style="color:var(--gold)">${esc(k.label)}</div>${k.text ? `<div class="s" style="-webkit-line-clamp:3">${esc(k.text)}</div>` : ""}<div class="m">${dots([k.notes ? plural(k.notes, "note") : "", k.fg ? `<span class="k">${k.fg} Field Guide</span>` : ""])}</div></a>`).join("")}</div>` : "");
+      $r.innerHTML = `<div class="group-h" style="margin-top:6px"><b>${esc(data.label)}</b>
+          <span class="row">${r.ch ? `<a class="btn" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Read</a>` : `<a class="btn" href="#/book/${r.book}">Chapters</a>`}<button class="btn" data-new>${icon("plus")}Study</button></span></div>`
+        + (data.text ? `<div class="passage-text">${esc(data.text)} <span class="faint tiny">${esc(data.translation)}</span></div>` : "")
+        + (data.sections.length ? `<h2>In your studies</h2><div class="list">${data.sections.map((h) => hitItem(h)).join("")}</div>` : `<div class="empty">Nothing in your studies on ${esc(data.label)} yet.</div>`)
+        + fgList(data.fieldGuide, "From your Field Guide");
+      $r.querySelector("[data-new]").onclick = () => newStudy(data.label);
+      return;
     }
+    const kv = data.keyVerses || [], cN = (data.commentary || []).length;
     const comHits = (data.commentary || []).map((c) => {
       const ref = `${Refs.name(c.book)} ${c.chapter}${c.vs ? ":" + c.vs + (c.ve && c.ve !== c.vs ? "-" + c.ve : "") : ""}`;
       const snip = esc(c.snippet || "").replace(/&lt;&lt;/g, "<mark>").replace(/&gt;&gt;/g, "</mark>");
       return `<a class="item" href="#/read/${c.book}/${c.chapter}?tab=commentary&c=${encodeURIComponent(c.slug)}${c.vs ? "&v=" + c.vs : ""}">
         <div class="t">${esc(ref)}</div><div class="m"><span class="k">${esc(c.short || c.title)}</span></div><div class="s">${snip}</div></a>`;
     }).join("");
-    const notesHtml = data.notes.length ? `${data.kind === "text" || data.kind === "ref" ? "<h2>Your notes</h2>" : ""}<div class="list">${data.notes.map((n) => noteItem(n, data.kind === "text" ? q : "")).join("")}</div>` : "";
-    $r.innerHTML = head + (notesHtml || (fgList(data.fieldGuide) || comHits ? "" : `<div class="empty">Nothing found.</div>`))
-      + fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2>In your commentaries</h2><div class="list">${comHits}</div>` : "");
+    $r.innerHTML = `<h1 style="margin-top:4px">${esc(q)}</h1><p class="muted small">${[plural(data.hits.length, "section"), data.fieldGuide.length ? plural(data.fieldGuide.length, "Field Guide page") : "", cN ? plural(cN, "commentary entry", "commentary entries") : ""].filter(Boolean).join(", ")}</p>`
+      + (data.hits.length ? `<h2>In your studies</h2><div class="list">${data.hits.map((h) => hitItem(h, q)).join("")}</div>` : "")
+      + (kv.length ? `<h2>Key verses</h2><div class="list">${kv.map((k) => `<a class="item" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><div class="t" style="color:var(--gold)">${esc(k.label)}</div>${k.text ? `<div class="s" style="-webkit-line-clamp:3">${esc(k.text)}</div>` : ""}</a>`).join("")}</div>` : "")
+      + fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2>In your commentaries</h2><div class="list">${comHits}</div>` : "")
+      + (!data.hits.length && !data.fieldGuide.length && !comHits ? `<div class="empty">Nothing found.</div>` : "");
   }
 
-  // ---------- one note ----------
-  async function viewNote(id) {
-    chrome("notes", { left: backBtn("#/notes"), right: `<a class="icon-btn" href="#/edit/${id}"><span class="lbl">Edit</span></a>` });
-    const n = await api("/notes/" + id);
-    const main = n.refs.filter((r) => r.main), other = n.refs.filter((r) => !r.main);
-    const first = main[0] || other[0];
-    const sn = n.studyNav;
-    const kind = kindOf(n);
-    const chip = (r, cls) => `<a class="chip ${cls}" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${esc(refLabel(r))}</a>`;
-    const partLink = (p, dir) => p ? `<a class="${dir === "next" ? "n" : ""}" href="#/note/${p.id}"><span>${dir === "next" ? "Next section" : "Previous section"}</span>${esc(p.title || p.passage || "Untitled")}</a>` : "";
-    $app.innerHTML = `
-      ${sn ? `<a class="crumb" href="${studyHref(n.study)}">${icon("layers", "sm")}<span><span class="faint">Section ${sn.index} of ${sn.total} in</span> ${esc(n.study)}</span></a>` : ""}
-      <div class="note-head">${kind ? `<div class="eyebrow" style="color:var(--teal)">${kind}</div>` : ""}${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
-        <h1>${esc(n.title || (main[0] ? refLabel(main[0]) : "Untitled note"))}</h1>
-        <div class="m">${dots([`<a href="#/search?${qs({ source: n.source })}">${esc(n.source)}</a>`, esc(date(n.updated_at))])}</div></div>
-      <div id="ptext"></div>
-      <div class="note-body">${render(n.body) || '<p class="muted">(no text)</p>'}</div>
-      <div class="filed">
-        <span class="lbl">Filed under</span>${main.length ? `<div class="chips">${main.map((r) => chip(r, "main")).join("")}</div>` : `<div class="muted small">No main passage. Add one (Edit, Passage) to file this note under its verses.</div>`}
-        ${other.length ? `<span class="lbl">Also shows on</span><div class="chips">${other.map((r) => chip(r, "ref")).join("")}</div>` : ""}
-        ${n.tags.length ? `<span class="lbl">Topics</span><div class="chips">${n.tags.map((t) => `<a class="chip" href="#/search?${qs({ tag: t })}">${esc(t)}</a>`).join("")}</div>` : ""}
-      </div>
-      <div class="row">
-        <a class="btn primary" href="#/edit/${n.id}">Edit</a>
-        ${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}${first.vs ? "?v=" + first.vs : ""}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}
-        <button class="btn danger" id="del">Delete</button>
-      </div>
-      ${sn && (sn.prev || sn.next) ? `<div class="pager">${partLink(sn.prev, "prev")}${partLink(sn.next, "next")}</div>` : ""}
-      <div id="conn"></div><p class="attr">Created ${esc(date(n.created_at))}</p>`;
-    api(`/notes/${n.id}/connected`).then((c) => {
-      const el = document.getElementById("conn");
-      if (!el) return;
-      // The passage is folded away: notes usually quote it already.
-      if (c.passageText && c.passageText.text) document.getElementById("ptext").innerHTML = `<details class="ptext"><summary>${icon("book", "sm")}Show ${n.refs.filter((r) => r.main).length > 1 ? "the verses" : esc(n.passage || "the passage")}</summary><div class="passage-text">${esc(c.passageText.text)} <span class="faint tiny">BSB</span></div></details>`;
-      let h = "";
-      if (c.sameVerses.length) h += `<h2>Other notes on these verses</h2><div class="list">${c.sameVerses.map((x) => noteItem(x, "", x.on)).join("")}</div>`;
-      h += fgList(c.fieldGuide, "Field Guide on these verses");
-      if (c.fieldGuideTopic && c.fieldGuideTopic.length) h += fgList(c.fieldGuideTopic, "Field Guide on this topic");
-      if (c.sameTags.length) h += `<h2>On the same topics</h2><div class="list">${c.sameTags.map((x) => noteItem(x, "", "", { topics: x.shared })).join("")}</div>`;
-      el.innerHTML = h;
-    }).catch(() => {});
-    document.getElementById("del").onclick = async () => {
-      if (!confirm("Delete this note? This cannot be undone.")) return;
-      await api("/notes/" + n.id, { method: "DELETE" });
-      META = null;
-      toast("Note deleted");
-      location.hash = "#/notes";
-    };
-  }
-
-  // ---------- editor ----------
-  async function viewEdit(id, params) {
-    chrome("notes", { left: `<a class="icon-btn" href="${id ? "#/note/" + id : "#/notes"}" id="cancel"><span class="lbl">Cancel</span></a>`, mid: id ? "Edit note" : "New note",
-      right: `<button class="icon-btn" id="topsave"><span class="lbl" style="color:var(--gold)">Save</span></button>` });
-    const m = await meta();
-    // Unsaved work is kept on this device (new notes and edits alike) until it is saved or discarded.
-    const DRAFT = id ? "bn-draft-" + id : "bn-draft";
-    const draft = load(DRAFT, null);
-    const hasText = (d) => d && ((d.body || "").trim() || (d.title || "").trim());
-    let n = id ? await api("/notes/" + id) : null;
-    let banner = "";
-    if (id) {
-      if (hasText(draft) && (draft.body !== n.body || draft.title !== n.title || draft.passage !== n.passage)) {
-        n = { ...n, ...draft };
-        banner = `<div class="card warn small">Restored changes you hadn't saved. <button class="linkish" id="discard">Discard them</button></div>`;
-      }
-    } else if (params.get("passage") && hasText(draft)) {
-      n = { title: "", passage: params.get("passage"), body: "", source: params.get("source") || "Personal study", tags: [], study: params.get("study") || "" };
-      banner = `<div class="card warn small">You have an unsaved note${draft.passage ? " on " + esc(draft.passage) : ""}. Typing here replaces it. <button class="linkish" id="opendraft">Open it instead</button></div>`;
-    } else {
-      n = hasText(draft) ? draft : { title: "", passage: params.get("passage") || "", body: "", source: params.get("source") || "Personal study", tags: [], study: params.get("study") || "" };
-    }
-    $app.innerHTML = `${banner}
-      <form id="ef">
-        <div class="field"><label for="passage">Passage</label>
-          <input type="text" id="passage" placeholder="Matthew 8:1-4" value="${esc(n.passage)}" autocomplete="off">
-          <div class="hint">The verses this note is about. It is filed there.</div></div>
-        <div class="field"><label for="title">Title</label>
-          <input type="text" id="title" placeholder="Optional" value="${esc(n.title)}"></div>
-        <div class="field"><label for="study">Study</label>
-          <input type="text" id="study" placeholder="e.g. Matthew 11: Come to Me" value="${esc(n.study || "")}" list="studylist" autocomplete="off">
-          <datalist id="studylist">${(m.studies || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
-          <div class="hint">Notes from the same lesson or sermon go in one study, in order. Leave blank for a one-off note.</div></div>
-        <div class="field"><label for="body">Notes</label>
-          <textarea id="body" placeholder="Write freely. Any verse you mention (Rom 8:28, or just 8:3 for this book) links this note to that verse too.">${esc(n.body)}</textarea>
-          <div class="detected" id="detected"></div></div>
-        <div class="row field" style="align-items:flex-start">
-          <div style="flex:1;min-width:150px"><label for="source">Source</label>
-            <select id="source">${m.sources.map((s) => `<option ${s === n.source ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
-          <div style="flex:2;min-width:180px"><label for="tags">Topics</label>
-            <input type="text" id="tags" placeholder="faith, healing" value="${esc((n.tags || []).join(", "))}" list="taglist" autocomplete="off">
-            <datalist id="taglist">${m.tags.map((t) => `<option value="${esc(t.tag)}">`).join("")}</datalist></div>
-        </div>
-        <div class="row between">
-          <button class="btn primary" type="submit" id="savebtn">Save note</button>
-          <span class="faint tiny">"- " bullet, "# " heading, "> " quote, **bold**</span>
-        </div>
-      </form>`;
-    const $ = (s) => document.getElementById(s);
-    const values = () => ({ passage: $("passage").value, title: $("title").value, source: $("source").value, tags: $("tags").value, body: $("body").value, study: $("study").value });
-    const asDraft = (v) => ({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) });
-    let dirty = false;
-    const detect = () => {
-      const v = values();
-      const mainR = Refs.extract(v.passage);
-      const main = mainR.map(Refs.format);
-      const other = Refs.extractIn(v.title + "\n" + v.body, mainR[0] && mainR[0].book).map(Refs.format).filter((x) => !main.includes(x));
-      $("detected").innerHTML = main.length || other.length
-        ? (main.length ? `Filed under <div class="chips">${main.map((x) => `<span class="chip main">${esc(x)}</span>`).join("")}</div>` : "")
-          + (other.length ? `Also shows on <div class="chips">${other.slice(0, 30).map((x) => `<span class="chip ref">${esc(x)}</span>`).join("")}${other.length > 30 ? '<span class="chip">...</span>' : ""}</div>` : "")
-        : "No verses yet. Fill in Passage to file this note.";
-      if (dirty) save(DRAFT, asDraft(v));
-    };
-    ["passage", "title", "body", "tags", "source", "study"].forEach((k) => $(k).addEventListener("input", () => { dirty = true; detect(); }));
-    detect();
-    if ($("discard")) $("discard").onclick = () => { forget(DRAFT); route(); };
-    if ($("opendraft")) $("opendraft").onclick = () => { location.hash = "#/new"; };
-    if (!id && !n.passage) $("passage").focus(); else if (!id) $("body").focus();
-    const saveNote = async (e) => {
-      if (e) e.preventDefault();
-      const v = values();
-      if (!v.body.trim() && !v.title.trim()) return toast("Write something first");
-      const btn = $("savebtn");
-      if (btn.disabled) return;
-      btn.disabled = true; btn.textContent = "Saving...";
-      save(DRAFT, asDraft(v)); // kept until the server confirms, so a dropped connection loses nothing
-      let saved;
-      try {
-        saved = id ? await api("/notes/" + id, { method: "PUT", body: v }) : await api("/notes", { method: "POST", body: v });
-      } catch (err) {
-        if (err.message !== "signed out") toast(/fetch|network/i.test(err.message) ? "Not saved: no connection. Your text is kept on this device." : "Not saved: " + err.message);
-        if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = "Save note"; }
-        return;
-      }
-      forget(DRAFT);
-      META = null; cache.clear();
-      toast("Saved");
-      location.hash = "#/note/" + saved.id;
-    };
-    $("ef").onsubmit = saveNote;
-    $("topsave").onclick = saveNote;
-    $("cancel").onclick = (e) => {
-      if (dirty && !confirm("Discard your changes?")) { e.preventDefault(); return; }
-      if (dirty) forget(DRAFT);
-    };
-    $("body").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") saveNote(e); });
-  }
-
-  // ---------- notes library: studies first, then books, topics, recent ----------
-  async function viewNotes(params) {
-    chrome("notes", { mid: "Notes", right: newBtn() });
-    const by = params.get("by") || "study";
-    const [o, st, recent] = await Promise.all([api("/notes-overview"), by === "study" ? api("/studies") : null, by === "recent" || by === "loose" ? api("/notes?limit=300") : null]);
-    const seen = load("bn-how2", false);
-    const how = `<details class="how-box" ${seen ? "" : "open"} id="how"><summary>How your notes are organized</summary>
-      <div class="how">
-        <span class="b n">${icon("layers")}</span><div><b>Studies.</b> Each study sheet (a Precept lesson, a sermon) is kept whole, in its sections, in order. Open one to read it like the printed sheet, or print it.</div>
-        <span class="b g">${icon("pin")}</span><div><b>Verses.</b> Each note is also filed under its passage, so it shows up when you read those verses (a small gold mark by the verse number).</div>
-        <span class="b t">${icon("tag")}</span><div><b>Topics.</b> Tags like "prayer" or "worry" pull notes together across studies.</div>
-      </div></details>`;
-    const seg = `<div class="seg">${[["study", "Studies"], ["book", "Bible"], ["topic", "Topics"], ["recent", "Recent"]].map(([k, l]) => `<a class="${k === by || (by === "loose" && k === "study") ? "on" : ""}" href="#/notes?by=${k}">${l}</a>`).join("")}</div>`;
+  // ---------- studies library ----------
+  async function viewStudies(params) {
+    const tag = params.get("tag") || "", by = tag ? "studies" : params.get("by") || "studies";
+    chrome("notes", { mid: "Studies", right: newBtn() });
+    const [m, data] = await Promise.all([meta(), api("/docs?" + qs({ tag }))]);
+    const tabs = [["studies", "Studies"], ["notes", "Notes"], ["bible", "By book"], ["topics", "Topics"]];
     let body = "";
-    if (by === "study") {
-      const groups = {};
-      for (const x of st.studies) (groups[x.source] = groups[x.source] || []).push(x);
-      body = !st.studies.length ? `<div class="empty">No studies yet. Give notes a Study name when you write them.</div>`
-        : Object.entries(groups).map(([src, list]) => `<h2>${esc(src)}</h2><div class="list">${list.map((x) => `<a class="item row-item" href="${studyHref(x.study)}">
-            <div style="min-width:0"><div class="t study-t">${esc(x.study)}</div>${x.subtitle ? `<div class="sub-l">${esc(x.subtitle)}</div>` : ""}<div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "section"), esc(date(x.last))])}</div></div>${icon("right", "sm")}</a>`).join("")}</div>`).join("");
-      if (st.loose) body += `<h2>Single notes</h2><a class="item row-item" href="#/notes?by=loose"><div class="t">${plural(st.loose, "note")} not in a study</div>${icon("right", "sm")}</a>`;
-    } else if (by === "loose") {
-      const list = recent.notes.filter((n) => !n.study);
-      body = `<h2>Notes not in a study</h2>` + (list.length ? `<div class="list">${list.map((n) => noteItem(n, "", "", { date: true })).join("")}</div>` : `<div class="empty">None.</div>`);
-    } else if (by === "book") {
-      const row = (b) => `<a class="item row-item bk-item" href="#/notes/book/${b.book}"><div class="t">${esc(b.name)}</div>
-          <span class="count">${b.filed ? plural(b.filed, "note") : ""}${b.filed && b.mentioned ? " + " : ""}${b.mentioned ? b.mentioned + " mention" + (b.mentioned === 1 ? "" : "s") : ""}</span></a>`;
-      const ot = o.books.filter((b) => b.book <= 39), nt = o.books.filter((b) => b.book > 39);
-      body = `<p class="faint small">"Notes" are filed in that book; "mentions" are notes elsewhere that cite it.</p>`
-        + (ot.length ? `<h2>Old Testament</h2><div class="list">${ot.map(row).join("")}</div>` : "") + (nt.length ? `<h2>New Testament</h2><div class="list">${nt.map(row).join("")}</div>` : "");
-    } else if (by === "topic") {
-      body = o.tags.length ? `<div class="chips" style="gap:8px">${o.tags.map((t) => `<a class="chip" href="#/search?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>`
-        : `<div class="empty">No topics yet.</div>`;
+    const studies = data.docs.filter((d) => d.kind === "study"), notes = data.docs.filter((d) => d.kind === "note");
+    if (by === "studies") {
+      const groups = new Map();
+      for (const d of tag ? data.docs : studies) (groups.get(d.source) || groups.set(d.source, []).get(d.source)).push(d);
+      body = (tag ? `<div class="chips"><a class="chip on" href="#/notes">${esc(tag)} ${icon("x", "sm")}</a></div>` : "")
+        + ([...groups].map(([src, list]) => `<div class="group-h"><b>${esc(src)}</b><span class="faint small">${list.length}</span></div><div class="list">${list.map((d) => docItem(d)).join("")}</div>`).join("")
+        || `<div class="empty">No studies yet. <button class="linkish" data-new>Start one</button>.</div>`);
+    } else if (by === "notes") {
+      body = notes.length ? `<div class="list">${notes.map((d) => docItem(d, { source: true })).join("")}</div>` : `<div class="empty">No single notes. Tap a verse number while reading to jot one.</div>`;
+    } else if (by === "bible") {
+      const has = Refs.BOOKS.map((b, i) => [i + 1, b[0], m.counts[i + 1] || 0]).filter((x) => x[2]);
+      body = has.length ? `<div class="list">${has.map(([b, name, n]) => `<a class="item row-item" href="#/notes/book/${b}"><div class="t" style="flex:1">${esc(name)}</div><span class="count">${plural(n, "study", "studies")}</span>${icon("right", "sm")}</a>`).join("")}</div>`
+        : `<div class="empty">Nothing filed under a book yet.</div>`;
     } else {
-      body = recent.notes.length ? `<div class="list">${recent.notes.map((n) => noteItem(n, "", "", { date: true })).join("")}</div>` : `<div class="empty">No notes yet.</div>`;
+      body = m.topics.length ? `<div class="chips">${m.topics.map((t) => `<a class="chip" href="#/notes?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : `<div class="empty">No topics yet. Add some in a study's details.</div>`;
     }
-    $app.innerHTML = `<h1>Notes</h1><p class="muted small" style="margin-top:0">${plural(o.total, "note")}${st ? ` in ${plural(st.studies.length, "study", "studies")}` : ""}</p>${how}${seg}${body}<a class="fab" href="#/new" aria-label="New note">${icon("plus")}</a>`;
-    document.getElementById("how").addEventListener("toggle", (e) => { if (!e.target.open) save("bn-how2", true); });
+    $app.innerHTML = `<div class="row between"><h1>Studies</h1><button class="btn" data-new>${icon("plus")}New study</button></div>
+      <div class="seg">${tabs.map(([k, l]) => `<a class="${k === by ? "on" : ""}" href="#/notes${k === "studies" ? "" : "?by=" + k}">${l}</a>`).join("")}</div>${body}`;
+    $app.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => newStudy("")));
   }
 
-  // A study reads like the handout it came from: contents first, or every part in order.
-  async function viewStudy(name, params) {
-    const view = params.get("view") || "sheet";
-    const editing = view === "edit";
-    chrome("notes", { left: backBtn(editing ? studyHref(name) : "#/notes"), mid: editing ? "Arrange study" : "Study",
-      right: editing ? `<button class="icon-btn" id="stsave"><span class="lbl" style="color:var(--gold)">Done</span></button>` : `<a class="icon-btn" href="${studyHref(name)}?view=edit"><span class="lbl">Arrange</span></a>` });
-    const d = await api("/studies/" + encodeURIComponent(name));
-    const notes = d.notes;
-    const refs = notes.flatMap((n) => n.refs.filter((r) => r.main).map((r) => ({ book: r.book, ch: r.ch })));
-    const span = spanLabel(refs);
-    const first = refs[0];
-    const source = notes[0].source;
-    const sheetMode = view === "sheet";
-    const tabs = `<div class="seg no-print" style="margin-top:14px">${[["sheet", "Sheet"], ["contents", "Sections"]].map(([k, l]) => `<a class="${view === k ? "on" : ""}" href="${studyHref(name)}${k === "sheet" ? "" : "?view=" + k}">${l}</a>`).join("")}</div>`;
-    const tools = `<div class="row no-print" style="margin:12px 0 4px">${first && span !== "Topical" ? `<a class="btn" href="#/read/${first.book}/${first.ch}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}<button class="btn" id="print">${icon("print")}Print</button><a class="btn" href="#/new?${qs({ study: name, source })}">${icon("plus")}Add a section</a></div>`;
-    const head = sheetMode ? `<header class="sheet-top"><h1 class="sheet-title">${esc(name)}</h1>${d.subtitle ? `<p class="sheet-sub">${esc(d.subtitle)}</p>` : ""}
-      <div class="sheet-meta no-print">${dots([esc(source), plural(notes.length, "section"), span === "Topical" ? "" : esc(span)])}</div></header>${tools}${tabs}`
-      : `<div class="eyebrow">${esc(source)}</div><h1>${esc(name)}</h1>${d.subtitle ? `<p class="sheet-sub">${esc(d.subtitle)}</p>` : ""}
-      <div class="note-head"><div class="m">${dots([span ? `<span style="color:var(--gold);font-weight:650">${esc(span)}</span>` : "", plural(notes.length, "section"), esc(date(notes.reduce((a, n) => (n.updated_at > a ? n.updated_at : a), notes[0].updated_at)))])}</div></div>
-      ${tools}${tabs}`;
-    let body;
-    if (editing) {
-      $app.innerHTML = `<h1>Arrange study</h1>
-        <div class="field"><label for="stname">Name</label><input type="text" id="stname" value="${esc(name)}" list="stlist" autocomplete="off">
-          <datalist id="stlist">${((await meta()).studies || []).filter((x) => x !== name).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
-          <div class="hint">Type another study's name to merge this one into it.</div></div>
-        <div class="field"><label for="stsub">Subtitle</label><input type="text" id="stsub" value="${esc(d.subtitle || "")}" placeholder="Optional, shown under the title"></div>
-        <h2>Order</h2><ol class="arrange" id="arr">${notes.map((n) => `<li data-id="${n.id}"><span class="t">${kindOf(n) ? `<span class="kind">${kindOf(n)}</span>` : ""}${esc(n.title || n.passage || "Untitled")}</span>
-          <button class="icon-btn" data-mv="-1" aria-label="Move up">${icon("up", "sm")}</button><button class="icon-btn" data-mv="1" aria-label="Move down">${icon("down", "sm")}</button></li>`).join("")}</ol>
-        <p class="faint small">To take a note out of the study, open it, choose Edit and clear its Study box.</p>`;
-      const arr = document.getElementById("arr");
-      arr.onclick = (e) => {
-        const b = e.target.closest("[data-mv]"); if (!b) return;
-        const li = b.closest("li");
-        if (+b.dataset.mv < 0 && li.previousElementSibling) arr.insertBefore(li, li.previousElementSibling);
-        else if (+b.dataset.mv > 0 && li.nextElementSibling) arr.insertBefore(li.nextElementSibling, li);
-        li.classList.add("moved"); setTimeout(() => li.classList.remove("moved"), 400);
-      };
-      document.getElementById("stsave").onclick = async () => {
-        const ids = [...arr.children].map((li) => +li.dataset.id);
-        await api("/studies/" + encodeURIComponent(name) + "/order", { method: "PUT", body: { ids } });
-        let to = document.getElementById("stname").value.trim() || name;
-        to = (await api("/studies/" + encodeURIComponent(name), { method: "PUT", body: { name: to, subtitle: document.getElementById("stsub").value } })).name;
-        META = null; cache.clear(); toast("Saved");
-        location.hash = studyHref(to);
-      };
+  // Everything filed under one book, by chapter.
+  async function viewBookStudies(book) {
+    const name = Refs.name(book);
+    chrome("notes", { left: backBtn("#/notes?by=bible"), mid: esc(name) });
+    const data = await api("/search?" + qs({ q: name }));
+    const byCh = new Map();
+    for (const h of data.sections || []) (byCh.get(h.ch) || byCh.set(h.ch, []).get(h.ch)).push(h);
+    $app.innerHTML = `<h1>${esc(name)}</h1>` + ([...byCh].sort((a, b) => a[0] - b[0]).map(([ch, list]) => `<div class="group-h"><b>Chapter ${ch}</b><a href="#/read/${book}/${ch}">Read</a></div>
+      <div class="list">${list.sort((a, b) => (a.vs || 0) - (b.vs || 0)).map((h) => hitItem(h)).join("")}</div>`).join("") || `<div class="empty">Nothing filed in ${esc(name)} yet.</div>`);
+  }
+
+  async function newStudy(passage, kind) {
+    try {
+      const d = await api("/docs", { method: "POST", body: { kind: kind || "study", title: "", passage: passage || "", body: "" }, any: true });
+      META = null;
+      location.hash = `#/doc/${d.id}?edit=1`;
+    } catch (e) { if (e.message !== "signed out") toast("Could not start a study: " + e.message); }
+  }
+
+  // ---------- the study desk ----------
+  // The open study sits beside the Bible: a pane on the right on iPad and computer screens (drag its
+  // edge to resize), the whole screen on a phone (the Bible button tucks it away). It stays open
+  // while you move around the Bible, so you can tap verses and words on the left as you write.
+  const DK = { id: 0, doc: null, edit: false, dirty: false, saving: null, again: false, ed: null, hidden: false, timer: 0 };
+  const $desk = document.getElementById("desk");
+  const $pill = document.getElementById("deskpill");
+  const wide = () => window.matchMedia("(min-width: 900px)").matches;
+  const deskW = load("bn-desk-w", 0);
+  if (deskW) document.documentElement.style.setProperty("--desk-w", deskW + "px");
+
+  function deskClass() {
+    const open = !!DK.doc, shown = open && (wide() || !DK.hidden);
+    document.body.classList.toggle("desk-open", shown);
+    $desk.hidden = !shown;
+    $pill.hidden = !(open && !shown);
+    if (open) $pill.innerHTML = `${icon("note", "sm")}<span>${esc(docName(DK.doc))}</span>`;
+  }
+  window.addEventListener("resize", deskClass);
+  $pill.onclick = () => { DK.hidden = false; deskClass(); };
+
+  // Where the Bible beside a study should open: the section's verses, else the study's passage.
+  function deskRef(anchor) {
+    if (!DK.doc) return null;
+    const refs = Doc.file(DK.doc).filter((r) => r.main);
+    return (anchor && refs.find((r) => r.anchor === anchor)) || refs.find((r) => r.sec >= 0 && r.vs) || refs[0] || null;
+  }
+
+  async function openDesk(id, o = {}) {
+    if (DK.doc && DK.id !== id) await flushSave();
+    if (!DK.doc || DK.id !== id || o.reload) {
+      const d = await api("/docs/" + id, { any: true });
+      DK.doc = d; DK.id = id; DK.dirty = false; DK.edit = !!o.edit;
+    } else if (o.edit != null && o.edit !== DK.edit) { collect(); DK.edit = !!o.edit; }
+    DK.hidden = false;
+    save("bn-desk", { id });
+    drawDesk();
+    deskClass();
+    if (o.anchor) scrollDeskTo(o.anchor);
+  }
+
+  async function closeDesk() {
+    await flushSave();
+    if (DK.id) save("bn-desk-last", { id: DK.id });
+    DK.doc = null; DK.id = 0; DK.ed = null; DK.edit = false;
+    forget("bn-desk");
+    $desk.innerHTML = "";
+    deskClass();
+    if (/^#\/doc\//.test(location.hash)) location.hash = RD ? `#/read/${RD.book}/${RD.ch}` : "#/notes";
+  }
+
+  const TOOLS = [["h2", "Section", "Cmd Opt 1"], ["h3", "Sub-heading", "Cmd Opt 3"], ["p", "Text", "Cmd Opt 0"], ["list", "Bullets", "Cmd Shift 8"],
+    ["quote", "Verse box", "Cmd Shift ."], ["app", "Application", "Cmd Shift A"], ["bold", "<b>B</b>", "Cmd B"], ["italic", "<i>I</i>", "Cmd I"]];
+
+  function drawDesk() {
+    const d = DK.doc;
+    const secs = Doc.sections(d.body).filter((s) => s.heading);
+    $desk.innerHTML = `<div class="dk-split" id="dksplit" title="Drag to resize"></div>
+      <div class="dk-head">
+        <button class="icon-btn dk-min" data-dk="min" aria-label="Show the Bible">${icon("left")}<span class="lbl">Bible</span></button>
+        <div class="seg dk-mode"><button data-dk="read" class="${DK.edit ? "" : "on"}">Read</button><button data-dk="edit" class="${DK.edit ? "on" : ""}">Edit</button></div>
+        <span class="dk-status" id="dkstatus"></span>
+        <div class="dk-acts">
+          ${secs.length > 1 ? `<button class="icon-btn" data-dk="toc" aria-label="Sections" title="Sections">${icon("list")}</button>` : ""}
+          <button class="icon-btn" data-dk="print" aria-label="Print" title="Print">${icon("print")}</button>
+          <button class="icon-btn" data-dk="more" aria-label="More" title="More">${icon("more")}</button>
+          <button class="icon-btn" data-dk="close" aria-label="Close study" title="Close study (Cmd \\)">${icon("x")}</button>
+        </div>
+      </div>
+      ${DK.edit ? `<div class="dk-tools" id="dktools">${TOOLS.map(([k, l, sc]) => `<button data-fmt="${k}" title="${esc(sc)}">${l}</button>`).join("")}</div>` : ""}
+      <div class="dk-body" id="dkbody"><article class="sheet doc">${DK.edit ? editHtml(d) : readHtml(d)}</article></div>`;
+    if (DK.edit) bindEditor(); else DK.ed = null;
+    status(DK.dirty ? "Not saved" : "");
+  }
+
+  function readHtml(d) {
+    return `<header class="sheet-top"><h1 class="sheet-title">${esc(docName(d))}</h1>${d.subtitle ? `<p class="sheet-sub">${esc(d.subtitle)}</p>` : ""}
+        <div class="sheet-meta">${dots([d.passage && d.passage !== d.title ? `<span class="on">${esc(d.passage)}</span>` : "", esc(d.source)])}</div></header>
+      ${d.body.trim() ? `<div class="note-body">${renderDoc(d)}</div>` : `<div class="empty">Nothing written yet. <button class="linkish" data-dk="edit">Start writing</button></div>`}
+      <div class="sheet-foot">${esc(d.kind === "note" ? "Note" : "Study")}, updated ${esc(date(d.updated_at))}</div>`;
+  }
+
+  function editHtml(d) {
+    const src = (META && META.sources) || ["Personal study", "Saturday Precept", "Life group", "Sermon", "Ready Men", "Other"];
+    return `<textarea class="ed-title" id="edtitle" rows="1" placeholder="Title">${esc(d.title)}</textarea>
+      <textarea class="ed-sub" id="edsub" rows="1" placeholder="Subtitle or theme (optional)">${esc(d.subtitle)}</textarea>
+      <div class="ed-meta">
+        <label><span>Passage</span><input type="text" id="edpassage" value="${esc(d.passage)}" placeholder="Matthew 6" autocomplete="off"></label>
+        <label><span>From</span><select id="edsource">${src.map((s) => `<option ${s === d.source ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
+        <label class="wide"><span>Topics</span><input type="text" id="edtags" value="${esc(d.tags.join(", "))}" placeholder="prayer, fasting" autocomplete="off"></label>
+      </div>
+      <div class="doc-ed note-body" id="doced" role="textbox" aria-multiline="true" aria-label="Study text"></div>
+      <p class="ed-help">Type <b>##</b> and a space for a section, <b>###</b> for a sub-heading, <b>&gt;</b> for a verse box, <b>-</b> for a bullet. Start a paragraph with <b>Application:</b> for a teal box. Name verses in a section heading ("Verses 2-4: Giving", "John 11:25") and the section appears when you read them.</p>`;
+  }
+
+  function bindEditor() {
+    const el = document.getElementById("doced");
+    el.innerHTML = DocEditor.toHtml(DK.doc.body);
+    DK.ed = DocEditor.attach(el, { onChange: dirty });
+    const grow = (t) => { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; };
+    ["edtitle", "edsub"].forEach((k) => {
+      const t = document.getElementById(k);
+      grow(t);
+      t.oninput = () => { grow(t); dirty(); };
+      t.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); (k === "edtitle" ? document.getElementById("edsub") : el).focus(); } };
+    });
+    ["edpassage", "edsource", "edtags"].forEach((k) => (document.getElementById(k).oninput = dirty));
+    document.getElementById("edsource").onchange = dirty;
+    const tools = document.getElementById("dktools");
+    // Keep the cursor in the text when a toolbar button is pressed.
+    tools.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    tools.addEventListener("mousedown", (e) => e.preventDefault());
+    tools.onclick = (e) => {
+      const b = e.target.closest("[data-fmt]");
+      if (!b) return;
+      const k = b.dataset.fmt;
+      if (k === "bold" || k === "italic") { DK.ed.restore(); document.execCommand(k); dirty(); } else DK.ed.format(k);
+    };
+    if (!DK.doc.title) setTimeout(() => document.getElementById("edtitle").focus(), 30);
+  }
+
+  function status(t) { const s = document.getElementById("dkstatus"); if (s) s.textContent = t; }
+  function dirty() {
+    DK.dirty = true; status("Editing");
+    clearTimeout(DK.timer);
+    DK.timer = setTimeout(saveDoc, 1500);
+  }
+  // Read the editor back into the document.
+  function collect() {
+    if (!DK.edit || !DK.ed || !DK.doc) return;
+    const v = (k) => { const x = document.getElementById(k); return x ? x.value : ""; };
+    Object.assign(DK.doc, {
+      title: v("edtitle").trim(), subtitle: v("edsub").trim(), passage: v("edpassage").trim(), source: v("edsource") || DK.doc.source,
+      tags: v("edtags").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean), body: DK.ed.markdown(),
+    });
+  }
+  async function saveDoc() {
+    clearTimeout(DK.timer);
+    if (!DK.doc || !DK.dirty) return;
+    if (DK.saving) { DK.again = true; return DK.saving; }
+    collect();
+    const d = DK.doc, id = DK.id;
+    DK.dirty = false; status("Saving...");
+    DK.saving = api("/docs/" + id, { method: "PUT", any: true, body: { title: d.title, subtitle: d.subtitle, passage: d.passage, source: d.source, tags: d.tags, body: d.body, base: d.updated_at } })
+      .then((x) => { if (DK.id === id) { DK.doc.updated_at = x.updated_at; status("Saved"); deskClass(); } META = null; })
+      .catch((e) => { if (DK.id === id) { DK.dirty = true; status("Not saved"); } if (e.message !== "signed out") toast(e.message); })
+      .finally(() => { DK.saving = null; if (DK.again) { DK.again = false; saveDoc(); } });
+    return DK.saving;
+  }
+  async function flushSave() { if (DK.dirty) await saveDoc(); else if (DK.saving) await DK.saving; }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && DK.dirty) saveDoc(); });
+  window.addEventListener("beforeunload", (e) => { if (DK.dirty) { saveDoc(); e.preventDefault(); e.returnValue = ""; } });
+
+  function setMode(edit) {
+    if (!DK.doc || edit === DK.edit) return;
+    collect();
+    if (DK.dirty) saveDoc();
+    const at = deskSection();
+    DK.edit = edit;
+    drawDesk();
+    if (at) scrollDeskTo(at);
+    if (edit && DK.doc.title) { const el = document.getElementById("doced"); if (el && !at) el.focus(); }
+  }
+  // The section at the top of the pane, so switching Read/Edit keeps your place.
+  function deskSection() {
+    const body = document.getElementById("dkbody");
+    if (!body) return "";
+    const hs = [...body.querySelectorAll(DK.edit ? "#doced h2" : "h2.sheet-h")];
+    const top = body.getBoundingClientRect().top + 60;
+    let i = -1;
+    hs.forEach((h, k) => { if (h.getBoundingClientRect().top <= top) i = k; });
+    const secs = Doc.sections(DK.doc.body).filter((s) => s.heading);
+    return i >= 0 && secs[i] ? secs[i].anchor : "";
+  }
+  function scrollDeskTo(anchor) {
+    const body = document.getElementById("dkbody");
+    if (!body || !anchor || anchor === "top") return;
+    let el;
+    if (DK.edit) {
+      const i = Doc.sections(DK.doc.body).filter((s) => s.heading).findIndex((s) => s.anchor === anchor);
+      el = i >= 0 ? body.querySelectorAll("#doced h2")[i] : null;
+    } else el = body.querySelector("#s-" + CSS.escape(anchor));
+    if (!el) return;
+    body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 12;
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1400);
+  }
+
+  function openToc() {
+    collect();
+    const secs = Doc.sections(DK.doc.body).filter((s) => s.heading);
+    const $p = openPanel(panelHead("Sections") + `<div class="pb"><ol class="toc">${secs.map((s) => `<li><a href="#" data-a="${esc(s.anchor)}"><div class="t">${esc(s.heading)}</div></a></li>`).join("")}</ol></div>`, { short: true });
+    $p.querySelectorAll("[data-a]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); closePanel(); DK.hidden = false; deskClass(); scrollDeskTo(a.dataset.a); }));
+  }
+  function openDeskMore() {
+    const d = DK.doc;
+    const $p = openPanel(panelHead(esc(docName(d))) + `<div class="pb"><div class="list">
+        <button class="item row-item menu" data-m="kind"><div class="t">${d.kind === "note" ? "Make this a study" : "Make this a single note"}</div></button>
+        <a class="item row-item menu" href="/api/export.md"><div class="t">Export everything (Markdown)</div></a>
+        <button class="item row-item menu danger" data-m="del"><div class="t">Delete ${d.kind === "note" ? "note" : "study"}</div></button></div>
+        <p class="faint small" style="margin-top:14px">Created ${esc(date(d.created_at))}. Updated ${esc(date(d.updated_at))}.</p></div>`, { short: true });
+    $p.querySelector('[data-m="kind"]').onclick = async () => {
+      collect();
+      const x = await api("/docs/" + DK.id, { method: "PUT", any: true, body: { kind: d.kind === "note" ? "study" : "note", base: d.updated_at } }).catch((e) => toast(e.message));
+      if (x) { Object.assign(DK.doc, { kind: x.kind, updated_at: x.updated_at }); closePanel(); drawDesk(); META = null; }
+    };
+    $p.querySelector('[data-m="del"]').onclick = async () => {
+      if (!confirm(`Delete "${docName(d)}"? This cannot be undone.`)) return;
+      await api("/docs/" + DK.id, { method: "DELETE", any: true });
+      DK.dirty = false; closePanel(); META = null;
+      await closeDesk(); toast("Deleted");
+      if (/^#\/(notes|search|)$/.test(location.hash) || location.hash === "#/") route();
+    };
+  }
+
+  $desk.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-dk]");
+    if (b) {
+      const k = b.dataset.dk;
+      if (k === "read") setMode(false);
+      if (k === "edit") setMode(true);
+      if (k === "close") closeDesk();
+      if (k === "min") { DK.hidden = true; deskClass(); }
+      if (k === "print") { collect(); if (DK.edit) setMode(false); setTimeout(() => window.print(), 50); }
+      if (k === "toc") openToc();
+      if (k === "more") openDeskMore();
       return;
     }
-    if (sheetMode) {
-      // The study as one page, laid out like the printed sheet: each section's heading, then its text.
-      body = `<article class="sheet">${notes.map((n) => {
-        const t = n.title || n.passage || "Untitled";
-        return `<section class="sheet-sec" id="s${n.id}"><h2 class="sheet-h"><span>${esc(t)}</span><a class="no-print" href="#/note/${n.id}" aria-label="Open this section">${icon("edit", "xs")}</a></h2>
-<div class="note-body">${render(n.body)}</div></section>`;
-      }).join("")}<p class="sheet-foot">Scripture quotations are from the New American Standard Bible (1995).</p></article>`;
-    } else {
-      body = `<ol class="toc">${notes.map((n) => {
-        const kind = kindOf(n);
-        return `<li><a href="#/note/${n.id}"><div class="t">${kind ? `<span class="kind">${kind}</span>` : ""}${esc(n.title || n.passage || "Untitled")}</div>
-          ${n.passage && n.passage !== n.title ? `<div class="m"><span class="on">${esc(n.passage)}</span></div>` : ""}<div class="s">${esc(snippetShort(n))}</div></a></li>`;
-      }).join("")}</ol>`;
-    }
-    $app.innerHTML = head + body;
-    const pr = document.getElementById("print");
-    if (pr) pr.onclick = () => { if (!sheetMode) location.hash = studyHref(name); setTimeout(() => window.print(), sheetMode ? 0 : 900); };
-  }
-  const snippetShort = (n) => { const t = String(n.body || "").split(/\r?\n/).filter((l) => l.trim() && !/^\s*#/.test(l)).join(" ").replace(/\*\*?|^[-*>]\s+/g, "").replace(/\s+/g, " ").trim(); return t.length > 90 ? t.slice(0, 90).replace(/\s+\S*$/, "") + "..." : t; };
+    // A reference in the study opens beside it; on a phone the study tucks away to show it.
+    const a = e.target.closest("a[href^='#/read/']");
+    if (a && !wide()) { DK.hidden = true; deskClass(); }
+  });
 
-  async function viewBookNotes(book) {
-    const d = await api(`/book/${book}/notes`);
-    chrome("notes", { left: backBtn("#/notes"), mid: esc(d.name), right: newBtn(d.name) });
-    const filed = d.notes.filter((n) => n.at.main), mentioned = d.notes.filter((n) => !n.at.main);
-    const at = (n) => (n.at.vs ? `${n.at.ch}:${n.at.vs}${n.at.ve && n.at.ve !== n.at.vs ? "-" + (n.at.ve >= 200 ? "ff" : n.at.ve) : ""}` : `Chapter ${n.at.ch}`);
-    let html = "", cur = 0;
-    for (const n of filed) {
-      if (n.at.ch !== cur) { html += `${cur ? "</div>" : ""}<div class="group-h"><b>Chapter ${n.at.ch}</b><a href="#/read/${book}/${n.at.ch}">Read</a></div><div class="list">`; cur = n.at.ch; }
-      html += noteItem(n, "", at(n));
-    }
-    if (cur) html += "</div>";
-    $app.innerHTML = `<div class="row between"><h1>${esc(d.name)}</h1><a class="btn" href="#/read/${book}/1">${icon("book")}Read</a></div>
-      <p class="muted small">${plural(filed.length, "note")} filed here${mentioned.length ? `, ${mentioned.length} more that mention ${esc(d.name)}` : ""}. In Bible order.</p>
-      ${html || `<div class="empty">No notes filed under ${esc(d.name)} yet.</div>`}
-      ${mentioned.length ? `<h2>Mentioned in other notes</h2><div class="list">${mentioned.map((n) => noteItem(n, "", at(n))).join("")}</div>` : ""}`;
+  // Drag the pane's left edge to resize (wide screens).
+  $desk.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest("#dksplit")) return;
+    e.preventDefault();
+    const move = (ev) => {
+      const w = Math.max(340, Math.min(window.innerWidth - 84 - 340, window.innerWidth - ev.clientX));
+      document.documentElement.style.setProperty("--desk-w", w + "px");
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      save("bn-desk-w", parseInt(getComputedStyle(document.documentElement).getPropertyValue("--desk-w"), 10) || 0);
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  });
+
+  // Put something from the Bible side into the study at the cursor (switching to Edit if needed).
+  function toDesk(fn) {
+    if (!DK.doc) return false;
+    if (!DK.edit) setMode(true);
+    fn(DK.ed);
+    if (!wide() && DK.hidden) toast("Added to " + docName(DK.doc));
+    return true;
   }
+  const deskTarget = () => (DK.doc && (collect(), true) ? `<span class="dk-target">${icon("note", "xs")}${esc(docName(DK.doc))}</span>` : "");
+
+  async function viewDoc(id, params) {
+    const anchor = params.get("at") || "";
+    await openDesk(id, { anchor, edit: params.get("edit") === "1" ? true : undefined });
+    const r = deskRef(anchor);
+    const l = lastRead();
+    const b = r ? r.book : l ? l.book : 43, c = r ? r.ch : l ? l.ch : 1;
+    const p = new URLSearchParams(r && r.vs ? { v: r.vs, open: "0" } : {});
+    await viewChapter(b, c, p);
+  }
+
+  // ---------- keyboard (iPad Magic Keyboard, computers) ----------
+  const KEYS = [
+    ["Cmd K", "Go to a passage, or search"], ["/", "Search"], ["Left / Right", "Previous / next chapter"],
+    ["Cmd E", "Switch the study between Read and Edit"], ["Cmd S", "Save now (it also saves as you type)"], ["Cmd \\", "Close or reopen the study"],
+    ["N", "New study"], ["1  2  3  4", "Read, Studies, Home, Guide"], ["Esc", "Close a panel"],
+    ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8", "Bullets"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
+  ];
+  function openKeys() {
+    openPanel(panelHead("Keyboard shortcuts") + `<div class="pb"><dl class="keys">${KEYS.map(([k, t]) => `<dt>${k.split(" ").filter(Boolean).map((x) => `<kbd>${esc(x)}</kbd>`).join("")}</dt><dd>${esc(t)}</dd>`).join("")}</dl>
+      <p class="faint small">On the iPad, Cmd is the Command key on the Magic Keyboard; on Windows use Ctrl.</p></div>`, { short: true });
+  }
+  document.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    const typing = e.target.closest && e.target.closest("input, textarea, select, [contenteditable='true']");
+    if (mod && !e.altKey && !e.shiftKey && k === "k") { e.preventDefault(); openPicker(RD ? RD.book : 0, RD ? RD.ch : 0, true); return; }
+    if (mod && !e.altKey && k === "s") { e.preventDefault(); if (DK.doc && DK.edit) { DK.dirty = true; saveDoc(); } return; }
+    if (mod && !e.altKey && !e.shiftKey && k === "e") { if (DK.doc) { e.preventDefault(); setMode(!DK.edit); } return; }
+    if (mod && e.key === "\\") {
+      e.preventDefault();
+      if (DK.doc && (wide() || !DK.hidden)) closeDesk();
+      else if (DK.doc) { DK.hidden = false; deskClass(); }
+      else { const o = load("bn-desk-last", null); if (o) openDesk(o.id).catch(() => {}); }
+      return;
+    }
+    if (typing || mod || e.altKey) return;
+    if (e.key === "/") { e.preventDefault(); if (location.hash.startsWith("#/search") || location.hash === "#/" || !location.hash) { const q = document.getElementById("q"); if (q) q.focus(); } else { location.hash = "#/"; setTimeout(() => { const q = document.getElementById("q"); if (q) q.focus(); }, 120); } return; }
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "[" || e.key === "]") && RD) {
+      const a = document.querySelector(e.key === "ArrowLeft" || e.key === "[" ? ".edge-nav.p" : ".edge-nav.n");
+      if (a) { e.preventDefault(); location.hash = a.getAttribute("href"); }
+      return;
+    }
+    if (k === "n") { e.preventDefault(); newStudy(RD ? `${RD.name} ${RD.ch}` : ""); return; }
+    if (e.key === "?") { e.preventDefault(); openKeys(); return; }
+    if (/^[1-4]$/.test(e.key)) { const t = $tabs.querySelectorAll("a")[+e.key - 1]; if (t) { e.preventDefault(); location.hash = t.getAttribute("href"); } }
+  });
 
   // ---------- books and the passage picker ----------
   function bookListHtml(cur) {
@@ -592,9 +647,9 @@
     for (let c = 1; c <= d.chapters; c++) g += `<a class="${c === cur ? "cur" : ""} ${d.counts[c] ? "has" : ""}" href="#/read/${book}/${c}">${c}</a>`;
     return `<div class="ch-grid">${g}</div>`;
   }
-  async function openPicker(curBook, curCh) {
+  async function openPicker(curBook, curCh, focus) {
     await meta().catch(() => {});
-    const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Type a reference: Rom 8, Jn 3:16" autocomplete="off" enterkeyhint="go"></form><div id="pk"></div></div>`);
+    const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Rom 8, Jn 3:16, or a topic" autocomplete="off" enterkeyhint="go"></form><div id="pk"></div></div>`);
     const $pk = $p.querySelector("#pk");
     const showBooks = () => {
       $pk.innerHTML = bookListHtml(curBook);
@@ -613,9 +668,10 @@
       const r = Refs.extract(v)[0] || Refs.parse(v);
       if (r && r.book && r.ch) location.hash = `#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}`;
       else if (r && r.book) showBook(r.book);
-      else toast("Not a reference I know");
+      else if (v) location.hash = "#/search?" + qs({ q: v });
     };
     if (curBook) showBook(curBook); else showBooks();
+    if (focus || wide()) setTimeout(() => $p.querySelector("#gotoq").focus(), 40);
   }
   async function viewBooks() {
     chrome("read", { mid: "Books" });
@@ -637,8 +693,10 @@
         <p class="preview">In the beginning was the Word, and the Word was with God, and the Word was God.</p>
         <div class="set-row"><span>Text size</span><div class="sizes"><button data-sz="-1" style="font-size:0.9rem">A</button><button data-sz="1" style="font-size:1.25rem">A</button></div></div>
         <div class="set-row"><span>Theme</span><div class="themes">${[["auto", "linear-gradient(135deg,#fbf8f2 50%,#121417 50%)"], ["paper", "#fbf8f2"], ["sepia", "#f3ead7"], ["night", "#121417"]].map(([t, bg]) => `<button data-th="${t}" class="${SET.theme === t ? "on" : ""}" style="background:${bg}" aria-label="${t}" title="${t === "auto" ? "Match the phone" : t}"></button>`).join("")}</div></div>
-        <div class="set-row"><span>Show my notes under verses</span><input type="checkbox" id="inl" ${SET.inline ? "checked" : ""} style="width:22px;height:22px"></div>
-        <p class="faint small">A small gold mark by a verse number means a note starts there. Tap a word for its Greek or Hebrew; tap a verse number for notes and commentary.</p></div>`, { short: true });
+        <div class="set-row"><span>Show study sections under verses</span><input type="checkbox" id="inl" ${SET.inline ? "checked" : ""} style="width:22px;height:22px"></div>
+        <p class="faint small">A small gold mark by a verse number means a section of one of your studies starts there. Tap a word for its Greek or Hebrew; tap a verse number for your studies and commentary.</p>
+        <p><button class="linkish small" id="keys">Keyboard shortcuts</button></p></div>`, { short: true });
+      $p.querySelector("#keys").onclick = openKeys;
       $p.querySelectorAll("[data-sz]").forEach((b) => (b.onclick = () => {
         const i = Math.max(0, Math.min(sizes.length - 1, sizes.findIndex((s) => s >= SET.size - 0.001) + +b.dataset.sz));
         SET.size = sizes[i]; applySettings();
@@ -657,21 +715,13 @@
     for (const m of text.matchAll(WORD_RE)) { out += brk(text.slice(last, m.index)) + `<span class="w">${esc(m[0])}</span>`; last = m.index + m[0].length; }
     return out + brk(text.slice(last));
   }
-  function noteMini(n, on) {
-    return `<a class="note-mini" href="#/note/${n.id}"><span class="on">${esc(on)}</span><b>${esc(n.title || n.passage || "Note")}</b>${n.snippet ? `<span class="sn">${esc(n.snippet)}</span>` : ""}</a>`;
-  }
   function scriptureHtml(rd, focus) {
-    const notesById = Object.fromEntries(rd.notes.map((n) => [n.id, n]));
-    const byV = rd.byVerse || {}, fgC = rd.fgCounts || {};
+    const D = rd.docs || { docs: [], starts: {} }, fgC = rd.fgCounts || {};
     const inline = SET.inline;
-    // Studies that cover this chapter come first; their whole-chapter notes are reached through them.
-    const studies = new Map();
-    for (const n of rd.notes) if (n.study && n.main) studies.set(n.study, (studies.get(n.study) || 0) + 1);
-    const whole = (byV[0] || []).map((id) => notesById[id]).filter((n) => n && !n.study);
-    const shown = new Set((byV[0] || []));
-    let html = studies.size ? `<div class="ch-studies">${[...studies].map(([name, k]) => `<a href="${studyHref(name)}">${icon("layers", "sm")}<span><b>${esc(name)}</b><span class="faint">${plural(k, "note")} filed here</span></span>${icon("right", "sm")}</a>`).join("")}</div>` : "";
-    if (whole.length) html += `<div class="inline-notes">${whole.map((n) => noteMini(n, "Whole chapter")).join("")}</div>`;
-    if (!load("bn-tip", false)) html += `<div class="tip" id="tip"><span>Tap any word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your notes, commentary and cross-references.</span><button class="linkish" id="tipx">Got it</button></div>`;
+    // Studies with sections on this chapter come first.
+    const covering = D.docs.filter((d) => d.main);
+    let html = covering.length ? `<div class="ch-studies">${covering.map((d) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${DK.id === d.id && DK.doc ? "cur" : ""}">${icon("note", "sm")}<span><b>${esc(d.title || "Untitled")}</b><span class="faint">${d.sections ? plural(d.sections, "section") + " on this chapter" : "Covers this chapter"}</span></span>${icon("right", "sm")}</a>`).join("")}</div>` : "";
+    if (!load("bn-tip2", false)) html += `<div class="tip" id="tip"><span>Tap a word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your studies, commentary and cross-references. A gold mark means one of your study sections starts there.</span><button class="linkish" id="tipx">Got it</button></div>`;
     if (!rd.items.length) return html + `<div class="empty">English text isn't available for this chapter.</div>`;
     let para = [], pending = [];
     const flush = () => {
@@ -682,13 +732,11 @@
     for (const it of rd.items) {
       if (it[0] === "h") { flush(); html += `<h3 class="bh">${esc(it[1])}</h3>`; continue; }
       if (it[0] === "p") { flush(); continue; }
-      const v = it[1], ids = (byV[v] || []).filter((id) => notesById[id]), f = fgC[v] || 0;
-      const starts = ids.filter((id) => !shown.has(id)); // notes whose passage begins here get the count
-      // A small mark sits by the verse number where a note begins (not on every verse a long note covers).
-      const marks = (starts.length ? `<span class="nm" title="${plural(starts.length, "note")} start here">${icon("note", "xs")}${starts.length > 1 ? starts.length : ""}</span>` : "")
+      const v = it[1], st = D.starts[v] || [], f = fgC[v] || 0;
+      const marks = (st.length ? `<span class="nm" data-doc="${st[0].doc}" data-anchor="${esc(st[0].anchor)}" title="${esc(st.map((x) => x.heading || x.title).join("; "))}">${icon("note", "xs")}${st.length > 1 ? st.length : ""}</span>` : "")
         + (f ? `<span class="nm fg" title="Field Guide pages">${icon("guide", "xs")}${f > 1 ? f : ""}</span>` : "");
-      para.push(`<span class="bv${ids.length ? " in-note" : ""}${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn${marks ? " has" : ""}">${v}${marks}</sup>${wordsHtml(it[2])}</span>`);
-      for (const id of starts) { shown.add(id); pending.push(noteMini(notesById[id], `${rd.ch}:${v}`)); }
+      para.push(`<span class="bv${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn${marks ? " has" : ""}">${v}${marks}</sup>${wordsHtml(it[2])}</span>`);
+      for (const x of st) pending.push(`<a class="note-mini" href="${docHref(x.doc, x.anchor)}" data-doc="${x.doc}" data-anchor="${esc(x.anchor)}"><span class="on">${rd.ch}:${v}${x.ve ? "-" + x.ve : ""}</span><b>${esc(x.heading || x.title)}</b><span class="sn">${esc(x.title)}</span></a>`);
     }
     flush();
     return `<div class="scripture" id="scripture">${html}</div>`;
@@ -704,6 +752,8 @@
     if (!sc) return;
     sc.onclick = (e) => {
       if (String(window.getSelection ? getSelection() : "").trim().length > 1) return; // selecting text, not tapping
+      const mk = e.target.closest("[data-doc]");
+      if (mk) { e.preventDefault(); return openStudyAt(+mk.dataset.doc, mk.dataset.anchor); }
       const bv = e.target.closest(".bv");
       if (!bv) return;
       const v = +bv.dataset.v;
@@ -712,7 +762,13 @@
       openVerse(RD.book, RD.ch, v);
     };
     const tx = document.getElementById("tipx");
-    if (tx) tx.onclick = (e) => { e.stopPropagation(); save("bn-tip", true); document.getElementById("tip").remove(); };
+    if (tx) tx.onclick = (e) => { e.stopPropagation(); save("bn-tip2", true); document.getElementById("tip").remove(); };
+  }
+
+  // Open a study at a section: beside the Bible on wide screens, full screen on a phone.
+  function openStudyAt(id, anchor) {
+    if (wide()) return openDesk(id, { anchor }).catch((e) => toast(e.message));
+    location.hash = docHref(id, anchor);
   }
 
   // Original-language data for a chapter, fetched once.
@@ -742,11 +798,11 @@
     chrome("read", {
       read: mode === "read", left: `<a class="icon-btn" href="#/books" aria-label="Books">${icon("grid")}</a>`,
       mid: `<button class="ref-btn" data-act="picker"><span>${esc(label)}</span>${icon("down")}</button>`,
-      right: `<button class="icon-btn aa" data-act="settings" aria-label="Reading settings">Aa</button>${newBtn(label)}`,
+      right: `<button class="icon-btn aa" data-act="settings" aria-label="Reading settings">Aa</button>${DK.doc ? "" : newBtn(label)}`,
     });
     const [rd, d, com, lang] = await Promise.all([
       api(`/read/${book}/${ch}`),
-      mode === "notes" ? api(`/chapter/${book}/${ch}`) : null,
+      mode === "notes" ? api("/search?" + qs({ q: `${Refs.name(book)} ${ch}` })) : null,
       mode === "commentary" ? api(`/commentary/${book}/${ch}`) : null,
       mode === "study" ? langChapter(book, ch) : null,
     ]);
@@ -756,8 +812,8 @@
     const prev = ch > 1 ? [book, ch - 1] : book > 1 ? [book - 1, Refs.chapters(book - 1)] : null;
     const next = ch < chapters ? [book, ch + 1] : book < 66 ? [book + 1, 1] : null;
     const href = (p) => `#/read/${p[0]}/${p[1]}${mode !== "read" ? "?tab=" + mode : ""}`;
-    const nNotes = rd.notes.length, nFg = rd.fieldGuide.length;
-    const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Notes", nNotes + nFg]];
+    const nNotes = rd.docs.docs.filter((x) => x.main).length, nFg = rd.fieldGuide.length;
+    const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Studies", nNotes + nFg]];
     let body = "";
     if (mode === "read") body = scriptureHtml(rd, focus) + `<p class="attr">Text: ${esc(rd.translation.name)} (public domain), shown until NASB 1995 permission comes through. <a href="${gateway(label)}" target="_blank" rel="noopener">Read ${esc(label)} in the NASB 1995</a>. Word links from the BSB translation tables (public domain).</p>`;
     else if (mode === "commentary") {
@@ -770,29 +826,25 @@
           + comGroups(shown, { openAll: !!pick || list.length === 1, openFirst: true }) + `<p class="attr"><a href="#/library">Commentary library</a></p>`;
       }
     } else if (mode === "notes") {
-      let group, h = "";
-      for (const n of d.notes) {
-        const g = n.first_verse == null ? "Whole chapter" : `Verse ${n.first_verse}`;
-        if (g !== group) { h += `${group ? "</div>" : ""}<div class="group-h"><b>${esc(g)}</b></div><div class="list">`; group = g; }
-        h += noteItem(n);
-      }
-      if (group) h += "</div>";
-      body = (h || `<div class="empty">No notes on ${esc(label)} yet. Tap a verse while reading to add one.</div>`) + fgList(rd.fieldGuide);
+      const hits = (d.sections || []).sort((a, b) => (a.vs || 0) - (b.vs || 0) || b.main - a.main);
+      body = (hits.length ? `<div class="list">${hits.map((h) => hitItem(h)).join("")}</div>` : `<div class="empty">Nothing in your studies on ${esc(label)} yet.</div>`)
+        + `<p><button class="btn" id="newhere">${icon("plus")}New study on ${esc(label)}</button></p>` + fgList(rd.fieldGuide);
     } else {
       const rtl = lang && lang.lang === "hebrew";
       body = !lang ? `<div class="empty">Original text isn't available for this chapter.</div>` : lang.verses.map((vv) => `<div class="il-verse" id="v${vv.v}">
-          <button class="vn" data-v="${vv.v}">${vv.v === 0 ? "Title" : vv.v}${(rd.byVerse[vv.v] || []).length ? `<span class="mk note">${rd.byVerse[vv.v].length}</span>` : ""}</button>
+          <button class="vn" data-v="${vv.v}">${vv.v === 0 ? "Title" : vv.v}${(rd.docs.starts[vv.v] || []).length ? `<span class="mk note">${rd.docs.starts[vv.v].length}</span>` : ""}</button>
           <div class="il-words ${rtl ? "rtl" : ""}">${vv.words.map((w, i) => `<button class="wd" data-v="${vv.v}" data-w="${i}"><span class="og ${rtl ? "he" : ""}">${esc(ogForm(book, w.w))}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("")}</div></div>`).join("")
         + `<p class="attr">${rtl ? "Hebrew: Leningrad Codex" : "Greek: NA27/28 text"}, word by word with English glosses. Data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
     }
     $app.innerHTML = `
       <div class="ch-head"><div class="bk">${esc(name)}</div><div class="cn">${ch}</div>
-        <div class="ch-meta">${nNotes ? `<span><b>${nNotes}</b> ${nNotes === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a></div></div>
+        <div class="ch-meta">${nNotes ? `<span><b>${nNotes}</b> ${nNotes === 1 ? "study" : "studies"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a></div></div>
       <div class="uline" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
       ${body}
       <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
       ${prev ? `<a class="edge-nav p" href="${href(prev)}" aria-label="Previous chapter">${icon("left")}</a>` : ""}${next ? `<a class="edge-nav n" href="${href(next)}" aria-label="Next chapter">${icon("right")}</a>` : ""}`;
     if (mode === "read") bindScripture();
+    if (mode === "notes") document.getElementById("newhere").onclick = () => newStudy(label);
     if (mode === "commentary") {
       bindMore($app);
       if (focus) { const el = [...$app.querySelectorAll(".com[open] .com-entry[data-vs]")].find((x) => +x.dataset.vs <= focus && +x.dataset.ve >= focus); if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 50); }
@@ -865,8 +917,18 @@
       + (uniq.length ? uniq.map(card).join("")
         : `<p class="muted">${english ? `No single ${isHeb(book) ? "Hebrew" : "Greek"} word stands behind "${esc(english)}" here. English adds it to read naturally.` : "No word data for this verse."} Pick a word below.</p>`)
       + strip
-      + `<div class="row" style="margin-top:16px"><button class="btn" id="vstudy">${icon("layers")}Verse study</button><a class="btn" href="#/new?${qs({ passage: label })}">${icon("plus")}Note</a></div>`;
+      + `<div class="row" style="margin-top:16px"><button class="btn" id="vstudy">${icon("layers")}Verse study</button>${DK.doc && uniq.length ? `<button class="btn primary" id="wadd">${icon("plus")}Add to study</button>` : ""}</div>`
+      + (DK.doc && uniq.length ? `<div class="faint tiny" style="margin-top:6px">Adds the word to ${deskTarget()}</div>` : "");
     $b.querySelector("#vstudy").onclick = () => openVerse(book, ch, v);
+    const wadd = $b.querySelector("#wadd");
+    if (wadd) wadd.onclick = () => {
+      const h = uniq[0], w = h[3] != null ? words[h[3]] : null, lx = (L && L.lex[h[2]]) || {};
+      const form = w ? ogForm(book, w.w) : lx.lemma || "";
+      const bits = [w ? w.tr : lx.translit, h[2]].filter(Boolean).join(", ");
+      const g = w ? gloss(w.gloss) : lx.gloss || "";
+      toDesk((ed) => ed.insertHtml(`&nbsp;<b>${esc(form)}</b> (${esc(bits)})${g ? ": " + esc(g) : ""}${english ? `, "${esc(english)}" in ${esc(label)}` : ""} `));
+      if (!wide()) closePanel();
+    };
     $b.querySelectorAll(".strip .wd").forEach((x) => (x.onclick = () => openWord(book, ch, v, { w: +x.dataset.w })));
     const hitStrip = $b.querySelector(".strip .wd.hit");
     if (hitStrip) hitStrip.scrollIntoView({ inline: "center", block: "nearest" });
@@ -885,9 +947,9 @@
     document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel"));
     const bv = document.querySelector(`.bv[data-v="${v}"]`);
     if (bv) bv.classList.add("sel");
-    const nNotes = RD && RD.book === book && RD.ch === ch ? (RD.byVerse[v] || []).length : 0;
+    const nNotes = RD && RD.book === book && RD.ch === ch ? (RD.docs.starts[v] || []).length : 0;
     tab = tab || "notes";
-    const T = [["notes", "Notes", nNotes || ""], ["commentary", "Commentary"], ["compare", "Compare"], ["xref", "Cross-refs"], ["orig", isHeb(book) ? "Hebrew" : "Greek"]];
+    const T = [["notes", "Studies", nNotes || ""], ["commentary", "Commentary"], ["compare", "Compare"], ["xref", "Cross-refs"], ["orig", isHeb(book) ? "Hebrew" : "Greek"]];
     const $p = openPanel(panelHead(esc(label), `<a class="icon-btn" title="NASB 1995 on Bible Gateway" target="_blank" rel="noopener" href="${gateway(label)}">${icon("ext")}</a>`)
       + `<div class="uline" id="vtabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div><div class="pb" id="vbody"></div>`,
       { onClose: () => document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")) });
@@ -911,14 +973,13 @@
     };
     const TABS = {
       notes: async () => {
-        const [data, fgv] = await Promise.all([
-          api("/notes?" + qs({ q: label }), { any: true }).catch(() => ({ notes: [] })),
-          api(`/fg/passage/${book}/${ch}${v ? "?v=" + v : ""}`, { any: true }).catch(() => ({ pages: [] })),
-        ]);
-        return `<form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Write a note on ${esc(label)}"></textarea>
-            <div class="row"><button class="btn primary" id="quicksave">Save note</button><a class="btn" href="#/new?${qs({ passage: label })}">Full editor</a></div></form>`
-          + (data.notes.length ? `<h2>Your notes</h2><div class="list">${data.notes.map((n) => noteItem(n)).join("")}</div>` : "")
-          + fgList(fgv.pages, "In your Field Guide");
+        const d = await api(`/verse/${book}/${ch}/${v}`, { any: true }).catch(() => ({ sections: [], fieldGuide: [] }));
+        const ins = DK.doc ? `<div class="to-desk"><div class="faint tiny">Into ${deskTarget()}</div><div class="row">
+            <button class="btn primary" data-ins="quote">${icon("plus")}Quote the verse</button><button class="btn" data-ins="ref">Insert ${esc(label)}</button></div></div>` : "";
+        return ins + (d.sections.length ? `<h2>In your studies</h2><div class="list">${d.sections.map((h) => hitItem(h)).join("")}</div>` : "")
+          + `<form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
+            <div class="row"><button class="btn ${DK.doc ? "" : "primary"}" id="quicksave">Save note</button><button class="btn" type="button" id="newst">${icon("plus")}New study on ${esc(label)}</button></div></form>`
+          + fgList(d.fieldGuide, "In your Field Guide");
       },
       commentary: async (o) => {
         const { list } = await comP;
@@ -956,11 +1017,20 @@
           if (!body || btn.disabled) return;
           btn.disabled = true;
           try {
-            await api("/notes", { method: "POST", body: { passage: label, title: "", body, source: "Personal study", tags: "" } });
-            META = null; cache.clear(); toast("Saved"); closePanel();
+            await api("/docs", { method: "POST", any: true, body: { kind: "note", passage: label, title: label, body, source: "Personal study" } });
+            META = null; toast("Saved"); closePanel();
             if (RD && RD.book === book && RD.ch === ch) route();
           } catch (err) { btn.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
         };
+        $b.querySelector("#newst").onclick = () => newStudy(label);
+        $b.querySelectorAll("[data-ins]").forEach((x) => (x.onclick = async () => {
+          if (x.dataset.ins === "ref") { toDesk((ed) => ed.insertHtml("&nbsp;" + esc(label) + "&nbsp;")); return; }
+          const t = await textP;
+          const words = t && t.text ? t.text.trim().replace(/^[\u201c"]+|[\u201d"]+$/g, "") : "";
+          toDesk((ed) => ed.insertBlock(`<blockquote><b>${esc(label)}</b> "${esc(words)}"${words ? ` (${esc(t.translation || "BSB")})` : ""}</blockquote>`));
+          if (!wide()) closePanel();
+        }));
+        $b.querySelectorAll("a[data-doc]").forEach((a) => (a.onclick = (e) => { if (!wide()) return; e.preventDefault(); closePanel(); openDesk(+a.dataset.doc, { anchor: a.dataset.anchor }); }));
       },
       commentary: () => bindMore($b),
       compare: () => {
@@ -1229,15 +1299,15 @@
     window.scrollTo(0, 0);
     SEQ++;
     $app.ontouchstart = $app.ontouchend = null;
-    if (parts[0] !== "read") RD = null;
+    if (parts[0] !== "read" && parts[0] !== "doc") RD = null;
+    if (!wide() && parts[0] !== "doc" && DK.doc) { DK.hidden = true; deskClass(); }
     try {
       if (!parts.length || parts[0] === "search") return await viewSearch(params);
-      if (parts[0] === "note") return await viewNote(+parts[1]);
-      if (parts[0] === "new") return await viewEdit(null, params);
-      if (parts[0] === "edit") return await viewEdit(+parts[1], params);
-      if (parts[0] === "notes" && parts[1] === "book") return await viewBookNotes(+parts[2]);
-      if (parts[0] === "study") return await viewStudy(decodeURIComponent(p.slice("/study/".length)), params);
-      if (parts[0] === "notes") return await viewNotes(params);
+      if (parts[0] === "doc") return await viewDoc(+parts[1], params);
+      if (parts[0] === "new") { location.replace(RD ? `#/read/${RD.book}/${RD.ch}` : "#/notes"); return newStudy(params.get("passage") || ""); }
+      if (parts[0] === "note" || parts[0] === "study" || parts[0] === "edit") { location.replace("#/notes"); return; }
+      if (parts[0] === "notes" && parts[1] === "book") return await viewBookStudies(+parts[2]);
+      if (parts[0] === "notes") return await viewStudies(params);
       if (parts[0] === "books") return await viewBooks();
       if (parts[0] === "book") return await viewBook(+parts[1]);
       if (parts[0] === "read") return await viewChapter(+parts[1] || 43, +parts[2] || 1, params);
@@ -1255,6 +1325,9 @@
   window.addEventListener("hashchange", route);
   fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => {
     if (!me.signedIn) return showLogin();
+    // Reopen the study that was open last time (tucked away on a phone).
+    const open = load("bn-desk", null);
+    if (open && !/^#\/doc\//.test(location.hash)) openDesk(open.id).then(() => { if (!wide()) { DK.hidden = true; deskClass(); } }).catch(() => forget("bn-desk"));
     // Open where you left off, like a Bible on the nightstand.
     if (!location.hash || location.hash === "#" || location.hash === "#/") { const l = lastRead(); if (l && !sessionStorage.getItem("bn-opened")) { sessionStorage.setItem("bn-opened", "1"); location.replace(`#/read/${l.book}/${l.ch}`); return route(); } }
     route();

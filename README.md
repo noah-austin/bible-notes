@@ -2,19 +2,24 @@
 
 Named for the Hebrew *darash*, "to study" (Ezra 7:10: "Ezra had set his heart to study the law of the LORD and to practice it, and to teach His statutes and ordinances in Israel.").
 
-A personal Bible study notebook with verse-aware search. Write notes freely; every reference you type
-("Rom 8:28", "Matthew 8-10", "Ps 23", "1 Cor 15:3-4") is filed under those verses automatically.
-Search a verse, chapter or passage and every note that touches it comes up.
+A personal Bible study desk. Each study is one document, written and read like a printed study sheet,
+open beside the Bible text. Every reference in it ("Rom 8:28", "Verses 2-4", "Matthew 8-10") files that
+section under those verses, so it shows up while you read them.
 
 ## Features
 
-- **Passage + notes.** Each note has a main passage, an optional title, a source (Personal study,
-  Saturday Precept, Life group, Sermon, Ready Men, Other), tags and free text.
-- **Verse search.** `Rom 8:28` finds notes on that verse, on ranges that include it, and on the whole chapter.
-  `Romans 8` finds everything in the chapter; `Matthew 8-10` spans chapters; plain words do full-text search.
-- **Books and chapters.** Browse by book; each chapter page lists its notes in verse order with a link to
-  read the chapter (NASB 1995) on Bible Gateway.
-- **Formatting.** `- ` bullets, `# ` headings, `> ` quotes, `**bold**`, `*italic*`. References become links.
+- **Studies are documents.** Title, subtitle, then the sheet: `## ` sections (gold rule), `### ` sub-headings,
+  `> ` verse boxes, `- ` bullets, `**Application:**` boxes. Edit it like a word processor (toolbar, Markdown
+  shortcuts as you type, Cmd B / Cmd I); it saves as you type. Read view and print match the PDF sheets.
+- **Side by side.** On iPad and computer screens the open study sits on the right, the Bible on the left (drag the
+  divider to resize). Tap a verse or word on the left to quote it, insert the reference or add the Greek/Hebrew word
+  to the study. On a phone the study fills the screen and a Bible button tucks it away.
+- **Filed under verses.** A section's heading verses and quoted verses are its main passage; other references are
+  mentions. Reading a chapter shows a gold mark where one of your sections starts; tapping a verse number lists them.
+- **Keyboard.** Cmd K go to or search, Cmd E read/edit, Cmd S save, Cmd \\ close or reopen the study, N new study,
+  / search, Left/Right chapters, ? for the list.
+- **Search.** A reference finds the sections on that passage; words search your studies, the Field Guide and the
+  commentaries, and list the verses the topic keeps returning to.
 - **Export.** `/api/export.json` and `/api/export.md` download everything.
 
 ## Running
@@ -43,17 +48,20 @@ All routes need the session cookie or `Authorization: Bearer $API_TOKEN`.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/notes?q=&source=&tag=` | Search (verse or words); no `q` = recent notes |
-| GET | `/api/notes/:id` | One note |
-| POST | `/api/notes` | Create `{passage, title, body, source, tags}` |
-| POST | `/api/notes/bulk` | Create many `{notes: [...]}` |
-| PUT | `/api/notes/:id` | Update (only the fields sent) |
-| DELETE | `/api/notes/:id` | Delete |
-| GET | `/api/chapter/:book/:ch` | Notes for a chapter (book is 1-66) |
-| GET | `/api/book/:book` | Note counts per chapter |
-| GET | `/api/meta` | Sources, books, tags, counts |
-| POST | `/api/reindex` | Recompute every note's references |
+| GET | `/api/docs?kind=&tag=&source=` | Studies and notes, newest first |
+| GET | `/api/docs/:id` | One document |
+| POST | `/api/docs` | Create `{kind: "study"|"note", title, subtitle, passage, source, tags, body}` |
+| POST | `/api/docs/bulk` | Create many `{docs: [...]}` |
+| PUT | `/api/docs/:id` | Update the fields sent; send `base` (the `updated_at` you loaded) to refuse stale saves (409) |
+| DELETE | `/api/docs/:id` | Delete |
+| GET | `/api/search?q=` | Reference or words: sections, Field Guide, commentaries, key verses |
+| GET | `/api/verse/:book/:ch/:v?ve=` | Sections and Field Guide pages on a verse, with its text |
+| GET | `/api/read/:book/:ch` | Chapter text, word links, and `docs` (studies on it, sections starting at each verse) |
+| GET | `/api/meta` | Sources, books, topics, counts per book |
+| POST | `/api/reindex` | Recompute every document's verse filing |
 | GET | `/api/export.json`, `/api/export.md` | Download everything |
+
+The `/api/notes` and `/api/studies` routes of the previous version still work against the old tables (kept as a backup).
 
 ## Tests
 

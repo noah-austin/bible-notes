@@ -4,6 +4,7 @@ const path = require("path");
 const express = require("express");
 const compression = require("compression");
 const db = require("./db");
+const docs = require("./docs");
 const lang = require("./lang");
 const fg = require("./fieldguide");
 const importer = require("./commentary_import");
@@ -91,7 +92,8 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
 const opts = (q) => ({ source: q.source || "", tag: q.tag || "", study: q.study || "", limit: q.limit });
 
 app.get("/api/meta", wrap(async (req, res) => {
-  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts(), studies: (await db.studies()).studies.map((s) => s.study), topics: (await db.tags()).filter((t) => !db.STRUCTURAL.test(t.tag)) });
+  const tags = await docs.tags();
+  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags, counts: await docs.counts(), topics: tags.filter((t) => !db.STRUCTURAL.test(t.tag)) });
 }));
 app.get("/api/notes", wrap(async (req, res) => {
   if (req.query.q && String(req.query.q).trim()) {
@@ -179,15 +181,10 @@ async function keyVerses(notes, fgPages) {
 app.get("/api/read/:book/:ch", wrap(async (req, res) => {
   const b = +req.params.book, c = +req.params.ch;
   if (!(b >= 1 && b <= 66) || !(c >= 1 && c <= Refs.chapters(b))) return res.status(404).json({ error: "No such chapter." });
-  const [notes, refs] = await Promise.all([db.chapter(b, c), db.chapterRefs(b, c)]);
-  const byVerse = {};
-  for (const r of refs) {
-    const from = r.vs || 0, to = r.vs ? Math.min(r.ve || r.vs, 200) : 0;
-    for (let v = from; v <= to; v++) (byVerse[v] = byVerse[v] || []).includes(r.note_id) || byVerse[v].push(r.note_id);
-  }
   res.json({
     book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: { name: english.NAME, short: english.SHORT },
-    items: english.chapter(b, c) || [], notes: notes.map((n) => ({ ...lite(n), main: !!n.is_main })), byVerse, words: align.chapter(b, c),
+    items: english.chapter(b, c) || [], words: align.chapter(b, c),
+    docs: await docs.chapter(b, c),
     fieldGuide: fg.forPassage(b, c, null, null), fgCounts: fg.verseCounts(b, c),
   });
 }));
@@ -212,7 +209,67 @@ app.get("/api/notes/:id/connected", wrap(async (req, res) => {
   });
 }));
 
-// ---- Studies: notes that belong together, in order ----
+// ---- Documents: each study is one document; its sections are filed under their verses ----
+const docLite = (d) => ({ id: d.id, kind: d.kind, title: d.title, subtitle: d.subtitle, passage: d.passage, source: d.source, tags: d.tags,
+  updated_at: d.updated_at, created_at: d.created_at, sections: d.sections, preview: snip(d.head, 200) });
+app.get("/api/docs", wrap(async (req, res) => res.json({ docs: (await docs.list(req.query)).map(docLite) })));
+app.get("/api/docs/:id", wrap(async (req, res) => {
+  const d = await docs.get(+req.params.id);
+  d ? res.json(d) : res.status(404).json({ error: "Not found." });
+}));
+app.post("/api/docs", wrap(async (req, res) => res.status(201).json(await docs.create(req.body || {}))));
+app.post("/api/docs/bulk", wrap(async (req, res) => {
+  const list = Array.isArray(req.body && req.body.docs) ? req.body.docs.slice(0, 200) : [];
+  const ids = [];
+  for (const d of list) ids.push((await docs.create(d)).id);
+  res.status(201).json({ created: ids.length, ids });
+}));
+app.put("/api/docs/:id", (req, res) => docs.update(+req.params.id, req.body || {})
+  .then((d) => (d ? res.json(d) : res.status(404).json({ error: "Not found." })))
+  .catch((e) => { if (e.status !== 409) console.error(e); res.status(e.status || 500).json({ error: e.status ? e.message : "Something went wrong." }); }));
+app.delete("/api/docs/:id", wrap(async (req, res) => ((await docs.remove(+req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: "Not found." }))));
+
+// Everything on one verse (or passage): your study sections, Field Guide pages, the verse text.
+app.get("/api/verse/:book/:ch/:v", wrap(async (req, res) => {
+  const b = +req.params.book, c = +req.params.ch, v = +req.params.v, ve = +req.query.ve || null;
+  res.json({ label: Refs.format({ book: b, ch: c, vs: v, ve }), text: english.verses(b, c, v, ve), translation: english.SHORT,
+    sections: await docs.byRef({ book: b, ch: c, vs: v, ve }), fieldGuide: fg.forPassage(b, c, v, ve || v) });
+}));
+
+// One search box: a reference finds the sections on that passage; words search your studies,
+// the Field Guide and the commentaries, and list the verses the topic keeps returning to.
+app.get("/api/search", wrap(async (req, res) => {
+  const q = String(req.query.q || "").trim();
+  if (!q) return res.json({ kind: "empty" });
+  const ref = Refs.parse(q);
+  if (ref) {
+    const text = ref.ch && ref.vs && !ref.ch2 ? english.verses(ref.book, ref.ch, ref.vs, ref.ve) : "";
+    return res.json({ kind: "ref", ref, label: Refs.format(ref), text, translation: english.SHORT, sections: await docs.byRef(ref),
+      fieldGuide: ref.ch ? fg.forPassage(ref.book, ref.ch, ref.ch2 ? null : ref.vs, ref.ve) : [] });
+  }
+  const { hits } = await docs.byText(q);
+  const fgPages = fg.search(q);
+  const ids = [...new Set(hits.map((h) => h.doc))].slice(0, 30);
+  const tally = new Map();
+  if (ids.length) {
+    const { rows } = await db.pool.query("SELECT book, chapter AS ch, vs, ve, main FROM doc_refs WHERE doc_id = ANY($1) AND vs IS NOT NULL", [ids]);
+    for (const r of rows) {
+      const k = [r.book, r.ch, r.vs, r.ve].join(".");
+      const t = tally.get(k) || tally.set(k, { book: r.book, ch: r.ch, vs: r.vs, ve: r.ve, score: 0 }).get(k);
+      t.score += r.main ? 3 : 1;
+    }
+  }
+  for (const v of fg.versesOf(fgPages.map((p) => p.key))) {
+    const k = [v.book, v.ch, v.vs, v.ve || null].join(".");
+    const t = tally.get(k) || tally.set(k, { book: v.book, ch: v.ch, vs: v.vs, ve: v.ve || null, score: 0 }).get(k);
+    t.score += 1;
+  }
+  const keyVerses = [...tally.values()].sort((a, b) => b.score - a.score).slice(0, 8)
+    .map((t) => ({ ...t, label: Refs.format(t), text: snip(english.verses(t.book, t.ch, t.vs, t.ve && t.ve < 200 ? t.ve : null), 200) }));
+  res.json({ kind: "text", q, hits, fieldGuide: fgPages, keyVerses, commentary: await db.searchCommentary(q, 12) });
+}));
+
+// ---- Studies (previous version): notes that belong together, in order ----
 app.get("/api/studies", wrap(async (req, res) => res.json(await db.studies())));
 app.get("/api/studies/:name", wrap(async (req, res) => {
   const notes = await db.studyNotes(String(req.params.name));
@@ -332,25 +389,21 @@ app.get("/api/word/:strong", (req, res) => {
 });
 // Which verses of a chapter have notes (for the study view).
 app.get("/api/verse-counts/:book/:ch", wrap(async (req, res) => res.json(await db.verseCounts(+req.params.book, +req.params.ch))));
-app.post("/api/reindex", wrap(async (req, res) => res.json({ notes: await db.reindex() })));
+app.post("/api/reindex", wrap(async (req, res) => res.json({ notes: await db.reindex(), docs: await docs.reindex() })));
 
 // ---- Export: everything, as JSON or Markdown ----
 app.get("/api/export.json", wrap(async (req, res) => {
   res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.json"`);
-  res.json({ exported: new Date().toISOString(), notes: await db.all() });
+  res.json({ exported: new Date().toISOString(), docs: await docs.all(), notes: await db.all() });
 }));
 app.get("/api/export.md", wrap(async (req, res) => {
-  const notes = await db.all();
-  const md = notes.map((n) => [
-    `## ${n.title || "(untitled)"}`,
-    n.passage ? `Passage: ${n.passage}` : "",
-    `Source: ${n.source}${n.study ? " | Study: " + n.study + " (part " + n.part + ")" : ""}${n.tags.length ? " | Tags: " + n.tags.join(", ") : ""} | Updated: ${new Date(n.updated_at).toISOString().slice(0, 10)}`,
-    "",
-    n.body,
-  ].filter((l, i) => l !== "" || i === 3).join("\n")).join("\n\n---\n\n");
+  const list = await docs.all();
+  const md = list.map((d) => [`# ${d.title || "(untitled)"}`, d.subtitle ? `*${d.subtitle}*` : "",
+    [d.passage && `Passage: ${d.passage}`, `Source: ${d.source}`, d.tags.length && `Tags: ${d.tags.join(", ")}`, `Updated: ${new Date(d.updated_at).toISOString().slice(0, 10)}`].filter(Boolean).join(" | "),
+    "", d.body].filter((l, i) => l !== "" || i === 3).join("\n")).join("\n\n---\n\n");
   res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.md"`);
-  res.send(`# Darash\n\nExported ${new Date().toISOString().slice(0, 10)}, ${notes.length} notes.\n\n${md}\n`);
+  res.setHeader("Content-Disposition", `attachment; filename="darash-${new Date().toISOString().slice(0, 10)}.md"`);
+  res.send(`Darash export, ${new Date().toISOString().slice(0, 10)}: ${list.length} studies and notes.\n\n${md}\n`);
 }));
 
 // ---- The app itself ----
@@ -366,6 +419,6 @@ app.use((err, req, res, next) => {
 });
 
 fg.start();
-db.migrate()
+db.migrate().then(() => docs.migrate())
   .then(() => app.listen(PORT, () => console.log(`Darash listening on ${PORT}`)))
   .catch((e) => { console.error("Database setup failed:", e); process.exit(1); });

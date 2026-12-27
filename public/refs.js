@@ -176,7 +176,7 @@
     if (!defaultBook) return out;
     const masked = scan(text, (all) => (extract(all).length ? " ".repeat(all.length) : null));
     const seen = new Set(out.map((r) => [r.book, r.ch, r.vs, r.ve].join(".")));
-    const rx = /(^|[^\w:.])(\d{1,3}):(\d{1,3})(?:\s*[-\u2013\u2014]\s*(\d{1,3}))?(?![\d:])(?!\s*(?:[ap]\.?m\b))/gi;
+    const rx = /(^|[^\w:.])(\d{1,3}):(\d{1,3})(?:\s*[-\u2013\u2014]\s*(\d{1,3}))?(?!\d|:\d)(?!\s*(?:[ap]\.?m\b))/gi;
     let m;
     while ((m = rx.exec(masked))) {
       const r = { book: defaultBook, ch: +m[2], vs: +m[3], ve: m[4] && +m[4] > +m[3] ? +m[4] : null };

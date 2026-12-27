@@ -4,20 +4,25 @@
   database. Never put note content, the password or the API token in the repo.
 - Reference parsing lives in `public/refs.js` and is shared by the server and browser. If you change it, run
   `node test/refs.test.js`, then call `POST /api/reindex` on the live app so stored references are recomputed.
-- Adding notes for Noah (e.g. transcribed photos of his handwritten Bible notes): use `POST /api/notes/bulk`
-  with one note per passage. Put the main verses in `passage`, keep his wording, and set `source` and `tags`.
-- Studies mirror Noah's printed study sheets (the PDFs Claude makes for Saturday Precept, sermons, etc.).
-  One sheet = one study: the study name is the sheet's title, `study_info.subtitle` its subtitle, and each
-  section (h2) of the sheet is one note, in sheet order (`part`), titled exactly as the sheet heading
-  ("Background", "Verses 2-4: Giving", "Word studies (Greek)", "Summary", "Discussion questions"). Keep the
-  sheet's formatting in the body: `# ` for its sub-headings, `> ` for the gold verse boxes, and a paragraph
-  starting `**Application:**` for the teal box. When making a new sheet for him, also import it this way
-  (POST /api/notes/bulk with `study` and `part`, then PUT /api/studies/:name with `subtitle`). The study page
-  shows the whole sheet and prints it in the same layout.
+- Studies are documents (Dec 2026 second redesign, `docs.js`, `public/doc.js`, `public/editor.js`). Each study
+  or single note is ONE row in `docs` (title, subtitle, passage, source, tags, body); the body is the whole
+  printed sheet in light Markdown: `## ` per sheet section (h2, gold rule), `### ` sub-headings, `> ` gold verse
+  boxes, `- ` bullets, a paragraph starting `**Application:**` for the teal box. `doc_refs` files each section
+  under the verses its heading names ("Verses 2-4: Giving" uses the doc's passage for book and chapter;
+  "8:1-4: The leper", "John 11:25") and the verses quoted in its verse boxes (main); other references in it are
+  mentions. Recomputed on every save (`Doc.file`). When making a new sheet for him, also import it as one doc:
+  POST /api/docs (or /api/docs/bulk {docs: [...]}) with kind "study". Transcribed handwritten notes: one doc of
+  kind "note" per passage, keeping his wording.
+- The old `notes`, `note_refs` and `study_info` tables are left untouched as the backup of the previous version
+  (branch `v1-backup`); the first boot of the new version converted them into docs. New work goes in `docs` only.
+- The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 900px;
+  full screen with a Bible button on phones). Verse and word panels rise from the bottom of the Bible side while a
+  study is open and offer "Quote the verse", "Insert reference" and "Add to study". Keyboard shortcuts are listed
+  in `KEYS` in public/app.js (Cmd K, Cmd E, Cmd S, Cmd \\, N, /, arrows). The iPad with Magic Keyboard is a primary device.
 - No emojis or decorative symbols anywhere; icons are inline SVG line drawings (`ICONS` in public/app.js).
 - Visual style (Dec 2026 redesign, modeled on the feel of Olive Tree and VerseMate): reading first. Paper
   background, Literata serif for Scripture and notes, Inter for the interface, gold for notes, teal for links and
-  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Notes, Home, Guide) that becomes a left side rail on wide screens, and
+  the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Studies, Home, Guide) that becomes a left side rail on wide screens, and
   one panel (`openPanel`) that slides up on phones and docks right on wide screens. Avoid boxed, blocky layouts:
   use lists with hairline rules (`.list .item`) rather than cards. Themes: paper, sepia, night, auto.
 - Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).
@@ -36,4 +41,4 @@
 - Commentary comparison (`compare.js`): the verse panel's Compare tab shows each commentary side by side; with
   `ANTHROPIC_API_KEY` set on Railway it also asks Claude for where they agree and differ, cached per verse in
   `commentary_compare` (redone when the commentaries change). `COMPARE_MODEL` overrides the model.
-- Bare references in a note body ("8:3") are filed under the book of the note's main passage (`Refs.extractIn`).
+- Bare references in a study body ("8:3") are filed under the book of the note's main passage (`Refs.extractIn`).
