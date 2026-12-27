@@ -171,14 +171,41 @@
     return s;
   }
 
+  // What kind of note this is, from its tags: an overview, a word study, homework answers.
+  function kindOf(n) {
+    const t = n.tags || [];
+    if (t.includes("overview")) return "Overview";
+    if (t.includes("word-study")) return "Word study";
+    if (t.includes("homework")) return "Homework";
+    return "";
+  }
+  const studyHref = (name) => "#/study/" + encodeURIComponent(name);
+  // A short label for the passages a study covers: "Matthew 6", "Matthew 8-10", "John 11, 14", "9 books".
+  function spanLabel(refs) {
+    const byBook = new Map();
+    for (const r of refs || []) { if (!byBook.has(r.book)) byBook.set(r.book, new Set()); byBook.get(r.book).add(r.ch); }
+    if (!byBook.size) return "";
+    if (byBook.size > 2) return "Topical";
+    return [...byBook].map(([b, chs]) => {
+      const c = [...chs].sort((x, y) => x - y);
+      const runs = [];
+      for (const x of c) { const last = runs[runs.length - 1]; if (last && x === last[1] + 1) last[1] = x; else runs.push([x, x]); }
+      return `${Refs.name(b)} ${runs.map(([a, z]) => (a === z ? a : a + "-" + z)).join(", ")}`;
+    }).join("; ");
+  }
+
   // One note in a list. "at" overrides the gold passage label (e.g. "6:1-4" inside a book list).
-  function noteItem(n, q, at) {
+  // Shows the note's study (or its source), so you can tell where it came from.
+  function noteItem(n, q, at, o = {}) {
     const main = (n.refs || []).filter((r) => r.main).map(refLabel);
     const title = n.title || n.passage || main[0] || "Untitled note";
     const where = at || (n.passage && n.passage !== title ? n.passage : "");
+    const kind = kindOf(n);
     const s = snippet(n, q);
-    return `<a class="item" href="#/note/${n.id}"><div class="t">${esc(title)}</div>
-      <div class="m">${dots([where ? `<span class="on">${esc(where)}</span>` : "", esc(n.source), esc(date(n.updated_at))])}</div>
+    const from = o.noStudy ? "" : n.study ? `${icon("layers", "xs")}${esc(n.study)}` : esc(n.source);
+    return `<a class="item" href="#/note/${n.id}"><div class="t">${kind ? `<span class="kind">${kind}</span>` : ""}${esc(title)}</div>
+      <div class="m">${dots([where ? `<span class="on">${esc(where)}</span>` : "", o.date ? esc(date(n.updated_at)) : "", o.topics ? `<span class="k">${esc(o.topics.join(", "))}</span>` : ""])}</div>
+      ${from ? `<div class="from">${from}</div>` : ""}
       ${s ? `<div class="s">${s}</div>` : ""}</a>`;
   }
 
@@ -267,9 +294,13 @@
     const n = await api("/notes/" + id);
     const main = n.refs.filter((r) => r.main), other = n.refs.filter((r) => !r.main);
     const first = main[0] || other[0];
+    const sn = n.studyNav;
+    const kind = kindOf(n);
     const chip = (r, cls) => `<a class="chip ${cls}" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${esc(refLabel(r))}</a>`;
+    const partLink = (p, dir) => p ? `<a class="${dir === "next" ? "n" : ""}" href="#/note/${p.id}"><span>${dir === "next" ? "Next part" : "Previous part"}</span>${esc(p.title || p.passage || "Untitled")}</a>` : "";
     $app.innerHTML = `
-      <div class="note-head">${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
+      ${sn ? `<a class="crumb" href="${studyHref(n.study)}">${icon("layers", "sm")}<span><span class="faint">Part ${sn.index} of ${sn.total} in</span> ${esc(n.study)}</span></a>` : ""}
+      <div class="note-head">${kind ? `<div class="eyebrow" style="color:var(--teal)">${kind}</div>` : ""}${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
         <h1>${esc(n.title || (main[0] ? refLabel(main[0]) : "Untitled note"))}</h1>
         <div class="m">${dots([`<a href="#/search?${qs({ source: n.source })}">${esc(n.source)}</a>`, esc(date(n.updated_at))])}</div></div>
       <div id="ptext"></div>
@@ -284,16 +315,18 @@
         ${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}${first.vs ? "?v=" + first.vs : ""}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}
         <button class="btn danger" id="del">Delete</button>
       </div>
+      ${sn && (sn.prev || sn.next) ? `<div class="pager">${partLink(sn.prev, "prev")}${partLink(sn.next, "next")}</div>` : ""}
       <div id="conn"></div><p class="attr">Created ${esc(date(n.created_at))}</p>`;
     api(`/notes/${n.id}/connected`).then((c) => {
       const el = document.getElementById("conn");
       if (!el) return;
-      if (c.passageText && c.passageText.text) document.getElementById("ptext").innerHTML = `<div class="passage-text">${esc(c.passageText.text)} <span class="faint tiny">BSB</span></div>`;
+      // The passage is folded away: notes usually quote it already.
+      if (c.passageText && c.passageText.text) document.getElementById("ptext").innerHTML = `<details class="ptext"><summary>${icon("book", "sm")}Show ${esc(n.passage || "the passage")}</summary><div class="passage-text">${esc(c.passageText.text)} <span class="faint tiny">BSB</span></div></details>`;
       let h = "";
       if (c.sameVerses.length) h += `<h2>Other notes on these verses</h2><div class="list">${c.sameVerses.map((x) => noteItem(x, "", x.on)).join("")}</div>`;
       h += fgList(c.fieldGuide, "Field Guide on these verses");
       if (c.fieldGuideTopic && c.fieldGuideTopic.length) h += fgList(c.fieldGuideTopic, "Field Guide on this topic");
-      if (c.sameTags.length) h += `<h2>Same topics</h2><div class="list">${c.sameTags.map((x) => noteItem(x, "", (x.shared || []).join(", "))).join("")}</div>`;
+      if (c.sameTags.length) h += `<h2>On the same topics</h2><div class="list">${c.sameTags.map((x) => noteItem(x, "", "", { topics: x.shared })).join("")}</div>`;
       el.innerHTML = h;
     }).catch(() => {});
     document.getElementById("del").onclick = async () => {
@@ -322,10 +355,10 @@
         banner = `<div class="card warn small">Restored changes you hadn't saved. <button class="linkish" id="discard">Discard them</button></div>`;
       }
     } else if (params.get("passage") && hasText(draft)) {
-      n = { title: "", passage: params.get("passage"), body: "", source: params.get("source") || "Personal study", tags: [] };
+      n = { title: "", passage: params.get("passage"), body: "", source: params.get("source") || "Personal study", tags: [], study: params.get("study") || "" };
       banner = `<div class="card warn small">You have an unsaved note${draft.passage ? " on " + esc(draft.passage) : ""}. Typing here replaces it. <button class="linkish" id="opendraft">Open it instead</button></div>`;
     } else {
-      n = hasText(draft) ? draft : { title: "", passage: params.get("passage") || "", body: "", source: params.get("source") || "Personal study", tags: [] };
+      n = hasText(draft) ? draft : { title: "", passage: params.get("passage") || "", body: "", source: params.get("source") || "Personal study", tags: [], study: params.get("study") || "" };
     }
     $app.innerHTML = `${banner}
       <form id="ef">
@@ -337,6 +370,10 @@
         <div class="field"><label for="body">Notes</label>
           <textarea id="body" placeholder="Write freely. Any verse you mention (Rom 8:28, or just 8:3 for this book) links this note to that verse too.">${esc(n.body)}</textarea>
           <div class="detected" id="detected"></div></div>
+        <div class="field"><label for="study">Study</label>
+          <input type="text" id="study" placeholder="e.g. Matthew 11: Come to Me" value="${esc(n.study || "")}" list="studylist" autocomplete="off">
+          <datalist id="studylist">${(m.studies || []).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+          <div class="hint">Notes from the same lesson or sermon go in one study, in order. Leave blank for a one-off note.</div></div>
         <div class="row field" style="align-items:flex-start">
           <div style="flex:1;min-width:150px"><label for="source">Source</label>
             <select id="source">${m.sources.map((s) => `<option ${s === n.source ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
@@ -350,7 +387,7 @@
         </div>
       </form>`;
     const $ = (s) => document.getElementById(s);
-    const values = () => ({ passage: $("passage").value, title: $("title").value, source: $("source").value, tags: $("tags").value, body: $("body").value });
+    const values = () => ({ passage: $("passage").value, title: $("title").value, source: $("source").value, tags: $("tags").value, body: $("body").value, study: $("study").value });
     const asDraft = (v) => ({ ...v, tags: v.tags.split(",").map((t) => t.trim()).filter(Boolean) });
     let dirty = false;
     const detect = () => {
@@ -364,7 +401,7 @@
         : "No verses yet. Fill in Passage to file this note.";
       if (dirty) save(DRAFT, asDraft(v));
     };
-    ["passage", "title", "body", "tags", "source"].forEach((k) => $(k).addEventListener("input", () => { dirty = true; detect(); }));
+    ["passage", "title", "body", "tags", "source", "study"].forEach((k) => $(k).addEventListener("input", () => { dirty = true; detect(); }));
     detect();
     if ($("discard")) $("discard").onclick = () => { forget(DRAFT); route(); };
     if ($("opendraft")) $("opendraft").onclick = () => { location.hash = "#/new"; };
@@ -399,41 +436,79 @@
     $("body").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") saveNote(e); });
   }
 
-  // ---------- notes library: how notes are filed ----------
+  // ---------- notes library: studies first, then books, topics, recent ----------
   async function viewNotes(params) {
     chrome("notes", { mid: "Notes", right: newBtn() });
-    const by = params.get("by") || "book";
-    const [o, recent] = await Promise.all([api("/notes-overview"), by === "recent" ? api("/notes?limit=200") : null]);
-    const seen = load("bn-how", false);
-    const how = `<details class="card soft" ${seen ? "" : "open"} id="how"><summary class="row between" style="cursor:pointer;list-style:none"><b class="small">How your notes are filed</b><span class="faint tiny">${seen ? "Show" : ""}</span></summary>
-      <div class="how" style="margin-top:10px">
-        <span class="b g">${icon("pin")}</span><div><b>Passage.</b> Each note is filed under the verses in its Passage box. While reading, those verses are underlined in gold.</div>
-        <span class="b t">${icon("link")}</span><div><b>Mentions.</b> Any other verse you write in the note (John 3:16, or just 8:3 for the same book) links it there too, so it shows on that verse.</div>
-        <span class="b n">${icon("tag")}</span><div><b>Topics and source.</b> Topics (tags) and the source (Saturday Precept, a sermon) group notes across the Bible.</div>
+    const by = params.get("by") || "study";
+    const [o, st, recent] = await Promise.all([api("/notes-overview"), by === "study" ? api("/studies") : null, by === "recent" || by === "loose" ? api("/notes?limit=300") : null]);
+    const seen = load("bn-how2", false);
+    const how = `<details class="how-box" ${seen ? "" : "open"} id="how"><summary>How your notes are organized</summary>
+      <div class="how">
+        <span class="b n">${icon("layers")}</span><div><b>Studies.</b> Notes from one lesson or sermon belong together, in order, like the pages of a handout. Open a study to read it straight through.</div>
+        <span class="b g">${icon("pin")}</span><div><b>Verses.</b> Each note is also filed under its passage, so it shows up when you read those verses (dotted gold underline).</div>
+        <span class="b t">${icon("tag")}</span><div><b>Topics.</b> Tags like "prayer" or "worry" pull notes together across studies.</div>
       </div></details>`;
-    const stats = `<div class="stat-row"><div class="stat"><b>${o.total}</b><span>notes</span></div><div class="stat"><b>${o.books.filter((b) => b.filed).length}</b><span>books</span></div><div class="stat"><b>${o.tags.length}</b><span>topics</span></div></div>`;
-    const seg = `<div class="seg">${[["book", "By book"], ["topic", "By topic"], ["source", "By source"], ["recent", "Recent"]].map(([k, l]) => `<a class="${k === by ? "on" : ""}" href="#/notes?by=${k}">${l}</a>`).join("")}</div>`;
+    const seg = `<div class="seg">${[["study", "Studies"], ["book", "Bible"], ["topic", "Topics"], ["recent", "Recent"]].map(([k, l]) => `<a class="${k === by || (by === "loose" && k === "study") ? "on" : ""}" href="#/notes?by=${k}">${l}</a>`).join("")}</div>`;
     let body = "";
-    if (by === "book") {
-      const max = Math.max(1, ...o.books.map((b) => b.filed + b.mentioned));
-      const row = (b) => `<a class="item row-item bk-item" href="#/notes/book/${b.book}"><div style="flex:1;min-width:0"><div class="t">${esc(b.name)}</div>
-          <div class="bar"><i style="width:${Math.max(4, Math.round(((b.filed + b.mentioned) / max) * 100))}%"></i></div></div>
-          <span class="count">${b.filed ? plural(b.filed, "note") : ""}${b.filed && b.mentioned ? ", " : ""}${b.mentioned ? b.mentioned + " mention" + (b.mentioned === 1 ? "" : "s") : ""}</span>${icon("right", "sm")}</a>`;
+    if (by === "study") {
+      const groups = {};
+      for (const x of st.studies) (groups[x.source] = groups[x.source] || []).push(x);
+      body = !st.studies.length ? `<div class="empty">No studies yet. Give notes a Study name when you write them.</div>`
+        : Object.entries(groups).map(([src, list]) => `<h2>${esc(src)}</h2><div class="list">${list.map((x) => `<a class="item row-item" href="${studyHref(x.study)}">
+            <div style="min-width:0"><div class="t study-t">${esc(x.study)}</div><div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "part"), esc(date(x.last))])}</div></div>${icon("right", "sm")}</a>`).join("")}</div>`).join("");
+      if (st.loose) body += `<h2>Single notes</h2><a class="item row-item" href="#/notes?by=loose"><div class="t">${plural(st.loose, "note")} not in a study</div>${icon("right", "sm")}</a>`;
+    } else if (by === "loose") {
+      const list = recent.notes.filter((n) => !n.study);
+      body = `<h2>Notes not in a study</h2>` + (list.length ? `<div class="list">${list.map((n) => noteItem(n, "", "", { date: true })).join("")}</div>` : `<div class="empty">None.</div>`);
+    } else if (by === "book") {
+      const row = (b) => `<a class="item row-item bk-item" href="#/notes/book/${b.book}"><div class="t">${esc(b.name)}</div>
+          <span class="count">${b.filed ? plural(b.filed, "note") : ""}${b.filed && b.mentioned ? " + " : ""}${b.mentioned ? b.mentioned + " mention" + (b.mentioned === 1 ? "" : "s") : ""}</span></a>`;
       const ot = o.books.filter((b) => b.book <= 39), nt = o.books.filter((b) => b.book > 39);
-      body = !o.books.length ? `<div class="empty">No notes filed under a verse yet.</div>`
-        : (ot.length ? `<h2>Old Testament</h2><div class="list">${ot.map(row).join("")}</div>` : "") + (nt.length ? `<h2>New Testament</h2><div class="list">${nt.map(row).join("")}</div>` : "");
-      if (o.unfiled) body += `<h2>Not filed</h2><a class="item row-item" href="#/notes?by=recent"><div class="t">${plural(o.unfiled, "note")} without a passage</div>${icon("right", "sm")}</a>`;
+      body = `<p class="faint small">"Notes" are filed in that book; "mentions" are notes elsewhere that cite it.</p>`
+        + (ot.length ? `<h2>Old Testament</h2><div class="list">${ot.map(row).join("")}</div>` : "") + (nt.length ? `<h2>New Testament</h2><div class="list">${nt.map(row).join("")}</div>` : "");
     } else if (by === "topic") {
-      body = o.tags.length ? `<div class="list">${o.tags.map((t) => `<a class="item row-item" href="#/search?${qs({ tag: t.tag })}"><div class="t">${esc(t.tag)}</div><span class="count">${plural(t.n, "note")}</span></a>`).join("")}</div>`
-        : `<div class="empty">No topics yet. Add some in the Topics box when you write a note.</div>`;
-    } else if (by === "source") {
-      body = `<div class="list">${o.sources.map((s) => `<a class="item row-item" href="#/search?${qs({ source: s.source })}"><div><div class="t">${esc(s.source)}</div><div class="m">Last written ${esc(date(s.last))}</div></div><span class="count">${plural(s.n, "note")}</span></a>`).join("")}</div>`;
+      body = o.tags.length ? `<div class="chips" style="gap:8px">${o.tags.map((t) => `<a class="chip" href="#/search?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>`
+        : `<div class="empty">No topics yet.</div>`;
     } else {
-      body = recent.notes.length ? `<div class="list">${recent.notes.map((n) => noteItem(n)).join("")}</div>` : `<div class="empty">No notes yet.</div>`;
+      body = recent.notes.length ? `<div class="list">${recent.notes.map((n) => noteItem(n, "", "", { date: true })).join("")}</div>` : `<div class="empty">No notes yet.</div>`;
     }
-    $app.innerHTML = `<h1>Notes</h1>${stats}${how}${seg}${body}<a class="fab" href="#/new" aria-label="New note">${icon("plus")}</a>`;
-    document.getElementById("how").addEventListener("toggle", (e) => { if (!e.target.open) save("bn-how", true); });
+    $app.innerHTML = `<h1>Notes</h1><p class="muted small" style="margin-top:0">${plural(o.total, "note")}${st ? ` in ${plural(st.studies.length, "study", "studies")}` : ""}</p>${how}${seg}${body}<a class="fab" href="#/new" aria-label="New note">${icon("plus")}</a>`;
+    document.getElementById("how").addEventListener("toggle", (e) => { if (!e.target.open) save("bn-how2", true); });
   }
+
+  // A study reads like the handout it came from: contents first, or every part in order.
+  async function viewStudy(name, params) {
+    const view = params.get("view") || "contents";
+    chrome("notes", { left: backBtn("#/notes"), mid: "Study", right: newBtn() });
+    const d = await api("/studies/" + encodeURIComponent(name));
+    const notes = d.notes;
+    const refs = notes.flatMap((n) => n.refs.filter((r) => r.main).map((r) => ({ book: r.book, ch: r.ch })));
+    const span = spanLabel(refs);
+    const first = refs[0];
+    const source = notes[0].source;
+    const head = `<div class="eyebrow">${esc(source)}</div><h1>${esc(name)}</h1>
+      <div class="note-head"><div class="m">${dots([span ? `<span style="color:var(--gold);font-weight:650">${esc(span)}</span>` : "", plural(notes.length, "part"), esc(date(notes.reduce((a, n) => (n.updated_at > a ? n.updated_at : a), notes[0].updated_at)))])}</div></div>
+      <div class="row" style="margin:12px 0 4px">${first ? `<a class="btn" href="#/read/${first.book}/${first.ch}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}<a class="btn" href="#/new?${qs({ study: name, source })}">${icon("plus")}Add a part</a></div>
+      <div class="seg" style="margin-top:14px"><a class="${view === "contents" ? "on" : ""}" href="${studyHref(name)}">Contents</a><a class="${view === "all" ? "on" : ""}" href="${studyHref(name)}?view=all">Read it all</a></div>`;
+    let body;
+    if (view === "all") {
+      body = notes.map((n, i) => {
+        const kind = kindOf(n);
+        return `<section class="part" id="part${i + 1}"><div class="eyebrow"><span class="faint">${i + 1}</span>${kind ? " " + kind : ""}</div>
+          <h2 class="part-t"><a href="#/note/${n.id}">${esc(n.title || n.passage || "Untitled")}</a></h2>
+          ${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
+          <div class="note-body">${render(n.body)}</div></section>`;
+      }).join("");
+    } else {
+      body = `<ol class="toc">${notes.map((n) => {
+        const kind = kindOf(n);
+        return `<li><a href="#/note/${n.id}"><div class="t">${kind ? `<span class="kind">${kind}</span>` : ""}${esc(n.title || n.passage || "Untitled")}</div>
+          ${n.passage && n.passage !== n.title ? `<div class="m"><span class="on">${esc(n.passage)}</span></div>` : ""}<div class="s">${esc(snippetShort(n))}</div></a></li>`;
+      }).join("")}</ol>`;
+    }
+    $app.innerHTML = head + body;
+  }
+  const snippetShort = (n) => { const t = String(n.body || "").split(/\r?\n/).filter((l) => l.trim() && !/^\s*#/.test(l)).join(" ").replace(/\*\*?|^[-*>]\s+/g, "").replace(/\s+/g, " ").trim(); return t.length > 90 ? t.slice(0, 90).replace(/\s+\S*$/, "") + "..." : t; };
 
   async function viewBookNotes(book) {
     const d = await api(`/book/${book}/notes`);
@@ -1100,6 +1175,7 @@
       if (parts[0] === "new") return await viewEdit(null, params);
       if (parts[0] === "edit") return await viewEdit(+parts[1], params);
       if (parts[0] === "notes" && parts[1] === "book") return await viewBookNotes(+parts[2]);
+      if (parts[0] === "study") return await viewStudy(decodeURIComponent(p.slice("/study/".length)), params);
       if (parts[0] === "notes") return await viewNotes(params);
       if (parts[0] === "books") return await viewBooks();
       if (parts[0] === "book") return await viewBook(+parts[1]);

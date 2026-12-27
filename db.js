@@ -29,6 +29,10 @@ async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS notes_search_idx ON notes USING gin (search);
     CREATE INDEX IF NOT EXISTS notes_tags_idx ON notes USING gin (tags);
+    -- A study groups notes that belong together (one Precept lesson, one sermon), in order.
+    ALTER TABLE notes ADD COLUMN IF NOT EXISTS study text NOT NULL DEFAULT '';
+    ALTER TABLE notes ADD COLUMN IF NOT EXISTS part integer NOT NULL DEFAULT 0;
+    CREATE INDEX IF NOT EXISTS notes_study_idx ON notes (study, part);
     CREATE TABLE IF NOT EXISTS note_refs (
       note_id integer NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
       book    smallint NOT NULL,
@@ -94,6 +98,8 @@ function clean(input, old = {}) {
     source: SOURCES.includes(pick("source", "")) ? pick("source") : old.source || "Personal study",
     tags: (Array.isArray(tags) ? tags : String(tags).split(","))
       .map((t) => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 30),
+    study: String(pick("study", "")).replace(/\s+/g, " ").trim().slice(0, 200),
+    part: input.part !== undefined && input.part !== null && input.part !== "" ? Math.max(0, Math.min(10000, parseInt(input.part, 10) || 0)) : null,
   };
 }
 
@@ -120,17 +126,25 @@ async function tx(fn) {
   }
 }
 
-const NOTE_COLS = `n.id, n.title, n.passage, n.body, n.source, n.tags, n.created_at, n.updated_at,
+const NOTE_COLS = `n.id, n.title, n.passage, n.body, n.source, n.tags, n.study, n.part, n.created_at, n.updated_at,
   coalesce((SELECT json_agg(json_build_object('book', r.book, 'ch', r.chapter, 'vs', r.vs, 've', r.ve, 'main', r.main)
             ORDER BY r.main DESC, r.book, r.chapter, r.vs NULLS FIRST)
             FROM note_refs r WHERE r.note_id = n.id), '[]') AS refs`;
 
+// A note added to a study without a part number goes at the end of it.
+async function nextPart(c, study) {
+  if (!study) return 0;
+  const { rows } = await c.query("SELECT coalesce(max(part), 0) + 1 AS p FROM notes WHERE study = $1", [study]);
+  return rows[0].p;
+}
+
 async function create(input) {
   const n = clean(input);
   return tx(async (c) => {
+    const part = n.part != null ? n.part : await nextPart(c, n.study);
     const { rows } = await c.query(
-      "INSERT INTO notes (title, passage, body, source, tags) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-      [n.title, n.passage, n.body, n.source, n.tags]);
+      "INSERT INTO notes (title, passage, body, source, tags, study, part) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+      [n.title, n.passage, n.body, n.source, n.tags, n.study, part]);
     await saveRefs(c, rows[0].id, n);
     return rows[0].id;
   }).then(get);
@@ -141,8 +155,9 @@ async function update(id, input) {
   if (!old) return null;
   const n = clean(input, old);
   await tx(async (c) => {
-    await c.query("UPDATE notes SET title=$2, passage=$3, body=$4, source=$5, tags=$6, updated_at=now() WHERE id=$1",
-      [id, n.title, n.passage, n.body, n.source, n.tags]);
+    const part = n.part != null ? n.part : n.study === old.study ? old.part : await nextPart(c, n.study);
+    await c.query("UPDATE notes SET title=$2, passage=$3, body=$4, source=$5, tags=$6, study=$7, part=$8, updated_at=now() WHERE id=$1",
+      [id, n.title, n.passage, n.body, n.source, n.tags, n.study, part]);
     await saveRefs(c, id, n);
   });
   return get(id);
@@ -163,6 +178,7 @@ function filters(opts, params) {
   const where = [];
   if (opts.source) { params.push(opts.source); where.push(`n.source = $${params.length}`); }
   if (opts.tag) { params.push(String(opts.tag).toLowerCase()); where.push(`$${params.length} = ANY(n.tags)`); }
+  if (opts.study) { params.push(opts.study); where.push(`n.study = $${params.length}`); }
   return where;
 }
 
@@ -244,6 +260,31 @@ async function bookNotes(book) {
   return rows;
 }
 
+// Every study with its parts' main passages, source and dates (the client builds the labels).
+async function studies() {
+  const { rows } = await pool.query(
+    `SELECT n.study, count(*)::int AS n, max(n.updated_at) AS last, min(n.created_at) AS first,
+            mode() WITHIN GROUP (ORDER BY n.source) AS source,
+            coalesce((SELECT json_agg(DISTINCT jsonb_build_object('book', r.book, 'ch', r.chapter))
+                      FROM note_refs r JOIN notes m ON m.id = r.note_id WHERE m.study = n.study AND r.main), '[]') AS refs,
+            (SELECT min(r.book * 1000000 + r.chapter * 1000 + coalesce(r.vs, 0))
+               FROM note_refs r JOIN notes m ON m.id = r.note_id WHERE m.study = n.study AND r.main) AS first_ref
+     FROM notes n WHERE n.study <> '' GROUP BY n.study
+     ORDER BY date_trunc('day', max(n.created_at)) DESC, first_ref NULLS LAST, n.study`);
+  const { rows: [u] } = await pool.query("SELECT count(*)::int AS n FROM notes WHERE study = ''");
+  return { studies: rows, loose: u.n };
+}
+async function studyNotes(name) {
+  const { rows } = await pool.query(`SELECT ${NOTE_COLS} FROM notes n WHERE n.study = $1 ORDER BY n.part, n.id`, [name]);
+  return rows;
+}
+// Reorder a study: ids in the order wanted.
+async function orderStudy(name, ids) {
+  await tx(async (c) => {
+    for (let i = 0; i < ids.length; i++) await c.query("UPDATE notes SET part = $3 WHERE id = $1 AND study = $2", [ids[i], name, i + 1]);
+  });
+}
+
 async function getCompare(book, ch, vs) {
   const { rows } = await pool.query("SELECT * FROM commentary_compare WHERE book = $1 AND chapter = $2 AND vs = $3", [book, ch, vs]);
   return rows[0] || null;
@@ -270,6 +311,8 @@ async function chapterRefs(book, ch) {
 }
 
 // Notes connected to one note: on the same verses, or sharing a tag.
+const STRUCTURAL = /^(overview|word-study|homework|greek|hebrew|discussion|sermon-on-the-mount|i-am|advent|precept-.*|lesson-.*)$/;
+
 async function connected(id) {
   const n = await get(id);
   if (!n) return null;
@@ -281,9 +324,13 @@ async function connected(id) {
      JOIN notes n ON n.id = r2.note_id
      WHERE r1.note_id = $1 AND (r1.main OR r1.vs IS NOT NULL)
      ORDER BY n.id, r2.main DESC LIMIT 30`, [id]);
-  const { rows: sameTags } = n.tags.length ? await pool.query(
+  // Topic matches skip filing tags (overview, lesson-5, precept-matthew...) and notes in the same study,
+  // which the study itself already links.
+  const topics = n.tags.filter((t) => !STRUCTURAL.test(t));
+  const { rows: sameTags } = topics.length ? await pool.query(
     `SELECT ${NOTE_COLS}, (SELECT array_agg(t) FROM unnest(n.tags) t WHERE t = ANY($2)) AS shared
-     FROM notes n WHERE n.id <> $1 AND n.tags && $2 ORDER BY n.updated_at DESC LIMIT 30`, [id, n.tags]) : { rows: [] };
+     FROM notes n WHERE n.id <> $1 AND n.tags && $2 AND ($3 = '' OR n.study <> $3)
+     ORDER BY (SELECT count(*) FROM unnest(n.tags) t WHERE t = ANY($2)) DESC, n.updated_at DESC LIMIT 20`, [id, topics, n.study || ""]) : { rows: [] };
   return { note: n, sameVerses, sameTags };
 }
 
@@ -451,4 +498,4 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
-module.exports = { overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
+module.exports = { studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };

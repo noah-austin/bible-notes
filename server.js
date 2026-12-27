@@ -88,10 +88,10 @@ const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
   console.error(e);
   res.status(500).json({ error: "Something went wrong." });
 });
-const opts = (q) => ({ source: q.source || "", tag: q.tag || "", limit: q.limit });
+const opts = (q) => ({ source: q.source || "", tag: q.tag || "", study: q.study || "", limit: q.limit });
 
 app.get("/api/meta", wrap(async (req, res) => {
-  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts() });
+  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags: await db.tags(), counts: await db.counts(), studies: (await db.studies()).studies.map((s) => s.study) });
 }));
 app.get("/api/notes", wrap(async (req, res) => {
   if (req.query.q && String(req.query.q).trim()) {
@@ -111,7 +111,14 @@ app.get("/api/notes", wrap(async (req, res) => {
 }));
 app.get("/api/notes/:id", wrap(async (req, res) => {
   const n = await db.get(+req.params.id);
-  n ? res.json(n) : res.status(404).json({ error: "Not found." });
+  if (!n) return res.status(404).json({ error: "Not found." });
+  // Where the note sits in its study: part x of y, with the parts before and after it.
+  if (n.study) {
+    const parts = (await db.studyNotes(n.study)).map((x) => ({ id: x.id, title: x.title, passage: x.passage }));
+    const i = parts.findIndex((x) => x.id === n.id);
+    n.studyNav = { index: i + 1, total: parts.length, prev: parts[i - 1] || null, next: parts[i + 1] || null };
+  }
+  res.json(n);
 }));
 app.post("/api/notes", wrap(async (req, res) => {
   const body = req.body || {};
@@ -150,7 +157,7 @@ const snip = (t, n = 180) => {
     .join(" ").replace(/\*\*?|__?/g, "").replace(/\s+/g, " ").trim();
   return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
 };
-const lite = (n) => ({ id: n.id, title: n.title, passage: n.passage, source: n.source, tags: n.tags, updated_at: n.updated_at, snippet: snip(n.body) });
+const lite = (n) => ({ id: n.id, title: n.title, passage: n.passage, source: n.source, tags: n.tags, study: n.study, part: n.part, updated_at: n.updated_at, snippet: snip(n.body) });
 
 // The verses a topic keeps coming back to: cited by your matching notes (weighted) and matching Field Guide pages.
 async function keyVerses(notes, fgPages) {
@@ -203,6 +210,18 @@ app.get("/api/notes/:id/connected", wrap(async (req, res) => {
     fieldGuide: pages, fieldGuideTopic: c.note.title || c.note.tags.length ? topical : [],
     passageText: main[0] && main[0].vs ? { label: Refs.format(main[0]), text: english.verses(main[0].book, main[0].ch, main[0].vs, main[0].ve && main[0].ve < 200 ? main[0].ve : null) } : null,
   });
+}));
+
+// ---- Studies: notes that belong together, in order ----
+app.get("/api/studies", wrap(async (req, res) => res.json(await db.studies())));
+app.get("/api/studies/:name", wrap(async (req, res) => {
+  const notes = await db.studyNotes(String(req.params.name));
+  notes.length ? res.json({ name: req.params.name, notes }) : res.status(404).json({ error: "No such study." });
+}));
+app.put("/api/studies/:name/order", wrap(async (req, res) => {
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(Number).filter(Boolean).slice(0, 1000) : [];
+  await db.orderStudy(String(req.params.name), ids);
+  res.json({ ok: true });
 }));
 
 // ---- Notes library ----
@@ -318,7 +337,7 @@ app.get("/api/export.md", wrap(async (req, res) => {
   const md = notes.map((n) => [
     `## ${n.title || "(untitled)"}`,
     n.passage ? `Passage: ${n.passage}` : "",
-    `Source: ${n.source}${n.tags.length ? " | Tags: " + n.tags.join(", ") : ""} | Updated: ${new Date(n.updated_at).toISOString().slice(0, 10)}`,
+    `Source: ${n.source}${n.study ? " | Study: " + n.study + " (part " + n.part + ")" : ""}${n.tags.length ? " | Tags: " + n.tags.join(", ") : ""} | Updated: ${new Date(n.updated_at).toISOString().slice(0, 10)}`,
     "",
     n.body,
   ].filter((l, i) => l !== "" || i === 3).join("\n")).join("\n\n---\n\n");

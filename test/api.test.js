@@ -47,5 +47,17 @@ const call = async (p, o = {}) => {
   const cmp = (await call("/compare/43/3/16")).data;
   assert.strictEqual(typeof cmp.enabled, "boolean");
   await call("/notes/" + bare.id, { method: "DELETE" });
+
+  // Studies: parts number themselves in order, the note knows its neighbours, and reordering works.
+  const S = "Test study " + Date.now();
+  const p1 = (await call("/notes", { method: "POST", body: { passage: "John 1:1", title: "One", study: S } })).data;
+  const p2 = (await call("/notes", { method: "POST", body: { passage: "John 1:2", title: "Two", study: S } })).data;
+  assert.strictEqual(p1.part, 1); assert.strictEqual(p2.part, 2);
+  const nav = (await call("/notes/" + p2.id)).data.studyNav;
+  assert.deepStrictEqual([nav.index, nav.total, nav.prev.id, nav.next], [2, 2, p1.id, null]);
+  assert.ok((await call("/studies")).data.studies.some((x) => x.study === S && x.n === 2));
+  await call("/studies/" + encodeURIComponent(S) + "/order", { method: "PUT", body: { ids: [p2.id, p1.id] } });
+  assert.deepStrictEqual((await call("/studies/" + encodeURIComponent(S))).data.notes.map((x) => x.id), [p2.id, p1.id]);
+  for (const x of [p1, p2]) await call("/notes/" + x.id, { method: "DELETE" });
   console.log("api ok");
 })().catch((e) => { console.error(e); process.exit(1); });
