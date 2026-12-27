@@ -62,6 +62,8 @@ const call = async (p, o = {}) => {
   const S2 = S + " renamed";
   assert.strictEqual((await call("/studies/" + encodeURIComponent(S), { method: "PUT", body: { name: S2 } })).data.name, S2);
   assert.strictEqual((await call("/notes/" + p1.id)).data.study, S2);
+  await call("/studies/" + encodeURIComponent(S2), { method: "PUT", body: { subtitle: "A test subtitle" } });
+  assert.strictEqual((await call("/studies/" + encodeURIComponent(S2))).data.subtitle, "A test subtitle");
   for (const x of [p1, p2]) await call("/notes/" + x.id, { method: "DELETE" });
   console.log("api ok");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -100,9 +100,10 @@ text size, theme (paper, sepia, night, auto) and whether your notes show right u
 - The top bar's passage button opens a picker (books, chapters with notes marked, or type a reference). Swipe left
   or right for the next or previous chapter.
 
-**Notes** opens on **Studies**: notes from one lesson or sermon belong together in order, like the pages of a handout.
-A study has a contents page and a "Read it all" view, and each note in it shows "Part 5 of 13" with links to the
-parts before and after. The other views are Bible (by book, chapter by chapter), Topics and Recent. A note is filed under the verses in its Passage box; any other verse written in it
+**Notes** opens on **Studies**. A study is one study sheet (a Precept lesson, a sermon), kept in its sections and in
+order. The study page shows the whole sheet laid out like the printed PDF (title, subtitle, section headings, gold
+verse boxes, teal application boxes) and has a Print button; "Sections" lists them. Each section is a note filed
+under its verses, and shows "Section 5 of 13" with links to the sections before and after. The other views are Bible (by book, chapter by chapter), Topics and Recent. A note is filed under the verses in its Passage box; any other verse written in it
 (including a bare "8:3", read as the same book) links it there too.
 
 A word search is a topic search: your notes (words and tags), Field Guide pages (full text), key verses the topic
@@ -114,6 +115,6 @@ the same topic, and notes sharing a tag.
 - `GET /api/text/:book/:ch?v=&ve=`: verse text
 - `GET /api/notes/:id/connected`
 - `GET /api/notes-overview`: counts by book (filed, mentioned), source and topic
-- `GET /api/studies`, `GET /api/studies/:name`, `PUT /api/studies/:name` (`{name}` renames or merges), `PUT /api/studies/:name/order` (`{ids: [...]}`); notes take `study` and `part`
+- `GET /api/studies`, `GET /api/studies/:name`, `PUT /api/studies/:name` (`{name}` renames or merges, `{subtitle}`), `PUT /api/studies/:name/order` (`{ids: [...]}`); notes take `study` and `part`
 - `GET /api/book/:book/notes`: notes in a book, in Bible order
 - `GET /api/compare/:book/:ch/:v`, `POST` the same to generate (needs `ANTHROPIC_API_KEY`)

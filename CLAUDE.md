@@ -6,10 +6,14 @@
   `node test/refs.test.js`, then call `POST /api/reindex` on the live app so stored references are recomputed.
 - Adding notes for Noah (e.g. transcribed photos of his handwritten Bible notes): use `POST /api/notes/bulk`
   with one note per passage. Put the main verses in `passage`, keep his wording, and set `source` and `tags`.
-- Studies: notes from one lesson, sermon or handout share a `study` name and are numbered by `part` (an
-  overview first, then the passage notes in order, then word studies). Always give imported notes a study.
-  Titles inside a study should not repeat the study name. The Notes tab opens on Studies; a note page shows
-  "Part x of y" with previous/next. Tags `overview`, `word-study` and `homework` show as labels on a note.
+- Studies mirror Noah's printed study sheets (the PDFs Claude makes for Saturday Precept, sermons, etc.).
+  One sheet = one study: the study name is the sheet's title, `study_info.subtitle` its subtitle, and each
+  section (h2) of the sheet is one note, in sheet order (`part`), titled exactly as the sheet heading
+  ("Background", "Verses 2-4: Giving", "Word studies (Greek)", "Summary", "Discussion questions"). Keep the
+  sheet's formatting in the body: `# ` for its sub-headings, `> ` for the gold verse boxes, and a paragraph
+  starting `**Application:**` for the teal box. When making a new sheet for him, also import it this way
+  (POST /api/notes/bulk with `study` and `part`, then PUT /api/studies/:name with `subtitle`). The study page
+  shows the whole sheet and prints it in the same layout.
 - No emojis or decorative symbols anywhere; icons are inline SVG line drawings (`ICONS` in public/app.js).
 - Visual style (Dec 2026 redesign, modeled on the feel of Olive Tree and VerseMate): reading first. Paper
   background, Literata serif for Scripture and notes, Inter for the interface, gold for notes, teal for links and

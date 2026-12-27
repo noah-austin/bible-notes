@@ -33,6 +33,7 @@ async function migrate() {
     ALTER TABLE notes ADD COLUMN IF NOT EXISTS study text NOT NULL DEFAULT '';
     ALTER TABLE notes ADD COLUMN IF NOT EXISTS part integer NOT NULL DEFAULT 0;
     CREATE INDEX IF NOT EXISTS notes_study_idx ON notes (study, part);
+    CREATE TABLE IF NOT EXISTS study_info (name text PRIMARY KEY, subtitle text NOT NULL DEFAULT '');
     CREATE TABLE IF NOT EXISTS note_refs (
       note_id integer NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
       book    smallint NOT NULL,
@@ -265,6 +266,7 @@ async function studies() {
   const { rows } = await pool.query(
     `SELECT n.study, count(*)::int AS n, max(n.updated_at) AS last, min(n.created_at) AS first,
             mode() WITHIN GROUP (ORDER BY n.source) AS source,
+            (SELECT subtitle FROM study_info i WHERE i.name = n.study) AS subtitle,
             coalesce((SELECT json_agg(DISTINCT jsonb_build_object('book', r.book, 'ch', r.chapter))
                       FROM note_refs r JOIN notes m ON m.id = r.note_id WHERE m.study = n.study AND r.main), '[]') AS refs,
             (SELECT min(r.book * 1000000 + r.chapter * 1000 + coalesce(r.vs, 0))
@@ -273,6 +275,14 @@ async function studies() {
      ORDER BY date_trunc('day', max(n.created_at)) DESC, first_ref NULLS LAST, n.study`);
   const { rows: [u] } = await pool.query("SELECT count(*)::int AS n FROM notes WHERE study = ''");
   return { studies: rows, loose: u.n };
+}
+async function studyInfo(name) {
+  const { rows } = await pool.query("SELECT subtitle FROM study_info WHERE name = $1", [name]);
+  return { subtitle: rows[0] ? rows[0].subtitle : "" };
+}
+async function setSubtitle(name, subtitle) {
+  await pool.query(`INSERT INTO study_info (name, subtitle) VALUES ($1, $2)
+    ON CONFLICT (name) DO UPDATE SET subtitle = EXCLUDED.subtitle`, [name, String(subtitle || "").trim().slice(0, 500)]);
 }
 async function studyNotes(name) {
   const { rows } = await pool.query(`SELECT ${NOTE_COLS} FROM notes n WHERE n.study = $1 ORDER BY n.part, n.id`, [name]);
@@ -292,6 +302,9 @@ async function renameStudy(from, to) {
   await tx(async (c) => {
     const { rows: [m] } = await c.query("SELECT coalesce(max(part), 0) AS p FROM notes WHERE study = $1", [to]);
     await c.query("UPDATE notes SET study = $2, part = part + $3 WHERE study = $1", [from, to, m.p]);
+    await c.query(`INSERT INTO study_info (name, subtitle) SELECT $2, subtitle FROM study_info WHERE name = $1
+      ON CONFLICT (name) DO NOTHING`, [from, to]);
+    await c.query("DELETE FROM study_info WHERE name = $1", [from]);
   });
   return to;
 }
@@ -509,4 +522,4 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
-module.exports = { renameStudy, STRUCTURAL, studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };
+module.exports = { studyInfo, setSubtitle, renameStudy, STRUCTURAL, studies, studyNotes, orderStudy, overview, bookNotes, getCompare, saveCompare, refsOf, chapterRefs, connected, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary, pool, migrate, SOURCES, create, update, remove, get, list, search, chapter, counts, verseCounts, tags, all, reindex };

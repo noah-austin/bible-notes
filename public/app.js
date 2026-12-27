@@ -57,6 +57,8 @@
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/>',
     guide: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    print: '<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="1.5"/><path d="M7 14h10v6H7z"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
     down: '<path d="m7 10 5 5 5-5"/>', up: '<path d="m7 14 5-5 5 5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     ext: '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
@@ -141,7 +143,7 @@
     const out = [];
     let list = null, para = [];
     const flush = () => {
-      if (para.length) out.push("<p>" + para.map(inline).join("<br>") + "</p>");
+      if (para.length) out.push(/^\*\*(Application|Apply|Pray):?\*\*/i.test(para[0]) ? `<div class="app">${para.map(inline).join("<br>")}</div>` : "<p>" + para.map(inline).join("<br>") + "</p>");
       para = [];
       if (list) { out.push("<ul>" + list.map((l) => "<li>" + inline(l) + "</li>").join("") + "</ul>"); list = null; }
     };
@@ -174,6 +176,10 @@
 
   // What kind of note this is, from its tags: an overview, a word study, homework answers.
   function kindOf(n) {
+    const k = kindRaw(n);
+    return k && String(n.title || "").toLowerCase().includes(k.toLowerCase().slice(0, 8)) ? "" : k;
+  }
+  function kindRaw(n) {
     const t = n.tags || [];
     if (t.includes("overview")) return "Overview";
     if (t.includes("word-study")) return "Word study";
@@ -257,8 +263,8 @@
     if (data.kind === "recent" && !source && !tag) {
       const last = lastRead();
       const st = await api("/studies").catch(() => ({ studies: [] }));
-      const studyRow = (x) => `<a class="item row-item" href="${studyHref(x.study)}"><div style="min-width:0"><div class="t study-t">${esc(x.study)}</div>
-          <div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "part"), esc(x.source)])}</div></div>${icon("right", "sm")}</a>`;
+      const studyRow = (x) => `<a class="item row-item" href="${studyHref(x.study)}"><div style="min-width:0"><div class="t study-t">${esc(x.study)}</div>${x.subtitle ? `<div class="sub-l">${esc(x.subtitle)}</div>` : ""}
+          <div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "section"), esc(x.source)])}</div></div>${icon("right", "sm")}</a>`;
       const loose = data.notes.filter((n) => !n.study).slice(0, 4);
       $r.innerHTML = (last ? `<a class="continue" href="#/read/${last.book}/${last.ch}"><div><div class="eyebrow">Continue reading</div><div class="ref">${esc(last.label)}</div></div>${icon("right")}</a>` : "")
         + (st.studies.length ? `<div class="group-h"><h2 style="margin:0">Your studies</h2><a href="#/notes">All ${st.studies.length}</a></div><div class="list">${st.studies.slice(0, 5).map(studyRow).join("")}</div>` : "")
@@ -308,9 +314,9 @@
     const sn = n.studyNav;
     const kind = kindOf(n);
     const chip = (r, cls) => `<a class="chip ${cls}" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${esc(refLabel(r))}</a>`;
-    const partLink = (p, dir) => p ? `<a class="${dir === "next" ? "n" : ""}" href="#/note/${p.id}"><span>${dir === "next" ? "Next part" : "Previous part"}</span>${esc(p.title || p.passage || "Untitled")}</a>` : "";
+    const partLink = (p, dir) => p ? `<a class="${dir === "next" ? "n" : ""}" href="#/note/${p.id}"><span>${dir === "next" ? "Next section" : "Previous section"}</span>${esc(p.title || p.passage || "Untitled")}</a>` : "";
     $app.innerHTML = `
-      ${sn ? `<a class="crumb" href="${studyHref(n.study)}">${icon("layers", "sm")}<span><span class="faint">Part ${sn.index} of ${sn.total} in</span> ${esc(n.study)}</span></a>` : ""}
+      ${sn ? `<a class="crumb" href="${studyHref(n.study)}">${icon("layers", "sm")}<span><span class="faint">Section ${sn.index} of ${sn.total} in</span> ${esc(n.study)}</span></a>` : ""}
       <div class="note-head">${kind ? `<div class="eyebrow" style="color:var(--teal)">${kind}</div>` : ""}${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
         <h1>${esc(n.title || (main[0] ? refLabel(main[0]) : "Untitled note"))}</h1>
         <div class="m">${dots([`<a href="#/search?${qs({ source: n.source })}">${esc(n.source)}</a>`, esc(date(n.updated_at))])}</div></div>
@@ -455,7 +461,7 @@
     const seen = load("bn-how2", false);
     const how = `<details class="how-box" ${seen ? "" : "open"} id="how"><summary>How your notes are organized</summary>
       <div class="how">
-        <span class="b n">${icon("layers")}</span><div><b>Studies.</b> Notes from one lesson or sermon belong together, in order, like the pages of a handout. Open a study to read it straight through.</div>
+        <span class="b n">${icon("layers")}</span><div><b>Studies.</b> Each study sheet (a Precept lesson, a sermon) is kept whole, in its sections, in order. Open one to read it like the printed sheet, or print it.</div>
         <span class="b g">${icon("pin")}</span><div><b>Verses.</b> Each note is also filed under its passage, so it shows up when you read those verses (a small gold mark by the verse number).</div>
         <span class="b t">${icon("tag")}</span><div><b>Topics.</b> Tags like "prayer" or "worry" pull notes together across studies.</div>
       </div></details>`;
@@ -466,7 +472,7 @@
       for (const x of st.studies) (groups[x.source] = groups[x.source] || []).push(x);
       body = !st.studies.length ? `<div class="empty">No studies yet. Give notes a Study name when you write them.</div>`
         : Object.entries(groups).map(([src, list]) => `<h2>${esc(src)}</h2><div class="list">${list.map((x) => `<a class="item row-item" href="${studyHref(x.study)}">
-            <div style="min-width:0"><div class="t study-t">${esc(x.study)}</div><div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "part"), esc(date(x.last))])}</div></div>${icon("right", "sm")}</a>`).join("")}</div>`).join("");
+            <div style="min-width:0"><div class="t study-t">${esc(x.study)}</div>${x.subtitle ? `<div class="sub-l">${esc(x.subtitle)}</div>` : ""}<div class="m">${dots([spanLabel(x.refs) ? `<span class="on">${esc(spanLabel(x.refs))}</span>` : "", plural(x.n, "section"), esc(date(x.last))])}</div></div>${icon("right", "sm")}</a>`).join("")}</div>`).join("");
       if (st.loose) body += `<h2>Single notes</h2><a class="item row-item" href="#/notes?by=loose"><div class="t">${plural(st.loose, "note")} not in a study</div>${icon("right", "sm")}</a>`;
     } else if (by === "loose") {
       const list = recent.notes.filter((n) => !n.study);
@@ -489,7 +495,7 @@
 
   // A study reads like the handout it came from: contents first, or every part in order.
   async function viewStudy(name, params) {
-    const view = params.get("view") || "contents";
+    const view = params.get("view") || "sheet";
     const editing = view === "edit";
     chrome("notes", { left: backBtn(editing ? studyHref(name) : "#/notes"), mid: editing ? "Arrange study" : "Study",
       right: editing ? `<button class="icon-btn" id="stsave"><span class="lbl" style="color:var(--gold)">Done</span></button>` : `<a class="icon-btn" href="${studyHref(name)}?view=edit"><span class="lbl">Arrange</span></a>` });
@@ -499,16 +505,21 @@
     const span = spanLabel(refs);
     const first = refs[0];
     const source = notes[0].source;
-    const head = `<div class="eyebrow">${esc(source)}</div><h1>${esc(name)}</h1>
-      <div class="note-head"><div class="m">${dots([span ? `<span style="color:var(--gold);font-weight:650">${esc(span)}</span>` : "", plural(notes.length, "part"), esc(date(notes.reduce((a, n) => (n.updated_at > a ? n.updated_at : a), notes[0].updated_at)))])}</div></div>
-      <div class="row" style="margin:12px 0 4px">${first && span !== "Topical" ? `<a class="btn" href="#/read/${first.book}/${first.ch}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}<a class="btn" href="#/new?${qs({ study: name, source })}">${icon("plus")}Add a part</a></div>
-      <div class="seg" style="margin-top:14px"><a class="${view === "contents" ? "on" : ""}" href="${studyHref(name)}">Contents</a><a class="${view === "all" ? "on" : ""}" href="${studyHref(name)}?view=all">Read it all</a></div>`;
+    const sheetMode = view === "sheet";
+    const tabs = `<div class="seg no-print" style="margin-top:14px">${[["sheet", "Sheet"], ["contents", "Sections"]].map(([k, l]) => `<a class="${view === k ? "on" : ""}" href="${studyHref(name)}${k === "sheet" ? "" : "?view=" + k}">${l}</a>`).join("")}</div>`;
+    const tools = `<div class="row no-print" style="margin:12px 0 4px">${first && span !== "Topical" ? `<a class="btn" href="#/read/${first.book}/${first.ch}">${icon("book")}Read ${esc(Refs.name(first.book))} ${first.ch}</a>` : ""}<button class="btn" id="print">${icon("print")}Print</button><a class="btn" href="#/new?${qs({ study: name, source })}">${icon("plus")}Add a section</a></div>`;
+    const head = sheetMode ? `<header class="sheet-top"><h1 class="sheet-title">${esc(name)}</h1>${d.subtitle ? `<p class="sheet-sub">${esc(d.subtitle)}</p>` : ""}
+      <div class="sheet-meta no-print">${dots([esc(source), plural(notes.length, "section"), span === "Topical" ? "" : esc(span)])}</div></header>${tools}${tabs}`
+      : `<div class="eyebrow">${esc(source)}</div><h1>${esc(name)}</h1>${d.subtitle ? `<p class="sheet-sub">${esc(d.subtitle)}</p>` : ""}
+      <div class="note-head"><div class="m">${dots([span ? `<span style="color:var(--gold);font-weight:650">${esc(span)}</span>` : "", plural(notes.length, "section"), esc(date(notes.reduce((a, n) => (n.updated_at > a ? n.updated_at : a), notes[0].updated_at)))])}</div></div>
+      ${tools}${tabs}`;
     let body;
     if (editing) {
       $app.innerHTML = `<h1>Arrange study</h1>
         <div class="field"><label for="stname">Name</label><input type="text" id="stname" value="${esc(name)}" list="stlist" autocomplete="off">
           <datalist id="stlist">${((await meta()).studies || []).filter((x) => x !== name).map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
           <div class="hint">Type another study's name to merge this one into it.</div></div>
+        <div class="field"><label for="stsub">Subtitle</label><input type="text" id="stsub" value="${esc(d.subtitle || "")}" placeholder="Optional, shown under the title"></div>
         <h2>Order</h2><ol class="arrange" id="arr">${notes.map((n) => `<li data-id="${n.id}"><span class="t">${kindOf(n) ? `<span class="kind">${kindOf(n)}</span>` : ""}${esc(n.title || n.passage || "Untitled")}</span>
           <button class="icon-btn" data-mv="-1" aria-label="Move up">${icon("up", "sm")}</button><button class="icon-btn" data-mv="1" aria-label="Move down">${icon("down", "sm")}</button></li>`).join("")}</ol>
         <p class="faint small">To take a note out of the study, open it, choose Edit and clear its Study box.</p>`;
@@ -524,20 +535,19 @@
         const ids = [...arr.children].map((li) => +li.dataset.id);
         await api("/studies/" + encodeURIComponent(name) + "/order", { method: "PUT", body: { ids } });
         let to = document.getElementById("stname").value.trim() || name;
-        if (to !== name) to = (await api("/studies/" + encodeURIComponent(name), { method: "PUT", body: { name: to } })).name;
+        to = (await api("/studies/" + encodeURIComponent(name), { method: "PUT", body: { name: to, subtitle: document.getElementById("stsub").value } })).name;
         META = null; cache.clear(); toast("Saved");
         location.hash = studyHref(to);
       };
       return;
     }
-    if (view === "all") {
-      body = notes.map((n, i) => {
-        const kind = kindOf(n);
-        return `<section class="part" id="part${i + 1}"><div class="eyebrow"><span class="faint">${i + 1}</span>${kind ? " " + kind : ""}</div>
-          <h2 class="part-t"><a href="#/note/${n.id}">${esc(n.title || n.passage || "Untitled")}</a></h2>
-          ${n.passage ? `<div class="passage">${esc(n.passage)}</div>` : ""}
-          <div class="note-body">${render(n.body)}</div></section>`;
-      }).join("");
+    if (sheetMode) {
+      // The study as one page, laid out like the printed sheet: each section's heading, then its text.
+      body = `<article class="sheet">${notes.map((n) => {
+        const t = n.title || n.passage || "Untitled";
+        return `<section class="sheet-sec" id="s${n.id}"><h2 class="sheet-h"><span>${esc(t)}</span><a class="no-print" href="#/note/${n.id}" aria-label="Open this section">${icon("edit", "xs")}</a></h2>
+<div class="note-body">${render(n.body)}</div></section>`;
+      }).join("")}<p class="sheet-foot">Scripture quotations are from the New American Standard Bible (1995).</p></article>`;
     } else {
       body = `<ol class="toc">${notes.map((n) => {
         const kind = kindOf(n);
@@ -546,6 +556,8 @@
       }).join("")}</ol>`;
     }
     $app.innerHTML = head + body;
+    const pr = document.getElementById("print");
+    if (pr) pr.onclick = () => { if (!sheetMode) location.hash = studyHref(name); setTimeout(() => window.print(), sheetMode ? 0 : 900); };
   }
   const snippetShort = (n) => { const t = String(n.body || "").split(/\r?\n/).filter((l) => l.trim() && !/^\s*#/.test(l)).join(" ").replace(/\*\*?|^[-*>]\s+/g, "").replace(/\s+/g, " ").trim(); return t.length > 90 ? t.slice(0, 90).replace(/\s+\S*$/, "") + "..." : t; };
 

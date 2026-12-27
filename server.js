@@ -216,11 +216,14 @@ app.get("/api/notes/:id/connected", wrap(async (req, res) => {
 app.get("/api/studies", wrap(async (req, res) => res.json(await db.studies())));
 app.get("/api/studies/:name", wrap(async (req, res) => {
   const notes = await db.studyNotes(String(req.params.name));
-  notes.length ? res.json({ name: req.params.name, notes }) : res.status(404).json({ error: "No such study." });
+  notes.length ? res.json({ name: req.params.name, ...(await db.studyInfo(String(req.params.name))), notes }) : res.status(404).json({ error: "No such study." });
 }));
 app.put("/api/studies/:name", wrap(async (req, res) => {
-  const name = await db.renameStudy(String(req.params.name), req.body && req.body.name);
-  name ? res.json({ name }) : res.status(400).json({ error: "A study needs a name." });
+  const b = req.body || {};
+  const name = b.name !== undefined ? await db.renameStudy(String(req.params.name), b.name) : String(req.params.name);
+  if (!name) return res.status(400).json({ error: "A study needs a name." });
+  if (b.subtitle !== undefined) await db.setSubtitle(name, b.subtitle);
+  res.json({ name });
 }));
 app.put("/api/studies/:name/order", wrap(async (req, res) => {
   const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(Number).filter(Boolean).slice(0, 1000) : [];
