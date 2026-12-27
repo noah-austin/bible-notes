@@ -393,8 +393,20 @@
     return (anchor && refs.find((r) => r.anchor === anchor)) || refs.find((r) => r.sec >= 0 && r.vs) || refs[0] || null;
   }
 
+  // A new study left without a title or any text is thrown away when you move on.
+  async function dropIfEmpty() {
+    collect();
+    const d = DK.doc;
+    if (d && !d.title.trim() && !d.body.trim() && !d.subtitle.trim()) {
+      DK.dirty = false; clearTimeout(DK.timer);
+      await api("/docs/" + DK.id, { method: "DELETE", any: true }).catch(() => {});
+      META = null;
+      return true;
+    }
+    return false;
+  }
   async function openDesk(id, o = {}) {
-    if (DK.doc && DK.id !== id) await flushSave();
+    if (DK.doc && DK.id !== id && !(await dropIfEmpty())) await flushSave();
     if (!DK.doc || DK.id !== id || o.reload) {
       const d = await api("/docs/" + id, { any: true });
       DK.doc = d; DK.id = id; DK.dirty = false; DK.edit = !!o.edit;
@@ -407,8 +419,9 @@
   }
 
   async function closeDesk() {
-    await flushSave();
-    if (DK.id) save("bn-desk-last", { id: DK.id });
+    const dropped = await dropIfEmpty();
+    if (!dropped) await flushSave();
+    if (DK.id && !dropped) save("bn-desk-last", { id: DK.id });
     DK.doc = null; DK.id = 0; DK.ed = null; DK.edit = false;
     forget("bn-desk");
     $desk.innerHTML = "";
