@@ -65,8 +65,6 @@ All routes need the session cookie or `Authorization: Bearer $API_TOKEN`.
 | POST | `/api/reindex` | Recompute every document's verse filing |
 | GET | `/api/export.json`, `/api/export.md` | Download everything |
 
-The `/api/notes` and `/api/studies` routes of the previous version still work against the old tables (kept as a backup).
-
 ## Tests
 
 `node test/refs.test.js` (parser) and `BASE=... API_TOKEN=... node test/api.test.js` (against a running server

@@ -39,11 +39,12 @@
       headers: opts.body ? { "Content-Type": "application/json" } : {},
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       credentials: "same-origin",
+      keepalive: !!opts.keepalive,
     });
     if (res.status === 401 && path !== "/login") { showLogin(); throw new Error("signed out"); }
     const data = await res.json().catch(() => ({}));
     if (!opts.method && !opts.any && my !== SEQ) throw new Error("stale");
-    if (!res.ok) throw new Error(data.error || "Request failed");
+    if (!res.ok) { const e = new Error(data.error || "Request failed"); e.status = res.status; throw e; }
     return data;
   }
   const cache = new Map();
@@ -94,6 +95,8 @@
     $tabs.innerHTML = TABS.map(([id, label, ic, href]) => `<a href="${href}" class="${id === tab ? "on" : ""}">${icon(ic)}<span>${label}</span></a>`).join("");
     $top.innerHTML = `<div class="slot">${top.left || ""}</div><div class="mid">${top.mid || ""}</div><div class="slot r">${top.right || ""}</div>`;
     $app.className = "wrap" + (top.read ? " read" : "");
+    const t = $top.querySelector(".mid").textContent.replace(/\s+/g, " ").trim();
+    document.title = t && t !== "Darash" ? `${t} - Darash` : "Darash";
   }
   const backBtn = (fallback) => `<button class="icon-btn" data-act="back" data-fallback="${esc(fallback || "#/")}" aria-label="Back">${icon("left")}</button>`;
   const newBtn = (passage) => `<a class="icon-btn" href="#/new${passage ? "?" + qs({ passage }) : ""}" aria-label="New study" title="New study (N)">${icon("plus")}</a>`;
@@ -138,8 +141,14 @@
 
   // ---------- text rendering ----------
   // Light formatting: paragraphs, "- " bullets, "### " headings, "> " verse boxes, **bold**, *italic*, linked references.
-  const inlineMd = (s) => Refs.linkify(esc(s), (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch || 1}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`)
-    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>");
+  // Backslash escapes (\* \# \- \> \\) are literal characters; see editor.js.
+  const inlineMd = (s) => {
+    const lit = [];
+    const t = String(s == null ? "" : s).replace(/\\([*#>\-\\])/g, (m, c) => "\u0000" + (lit.push(c) - 1) + "\u0001");
+    return Refs.linkify(esc(t), (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch || 1}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`)
+      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>")
+      .replace(/\u0000(\d+)\u0001/g, (m, i) => esc(lit[+i]));
+  };
   function render(text) {
     const out = [];
     let list = null, para = [], quote = null;
@@ -410,8 +419,9 @@
   async function dropIfEmpty() {
     collect();
     const d = DK.doc;
-    if (d && !d.title.trim() && !d.body.trim() && !d.subtitle.trim()) {
+    if (d && !d.title.trim() && !d.body.trim() && !d.subtitle.trim() && !d.tags.length) {
       DK.dirty = false; clearTimeout(DK.timer);
+      forget("bn-draft-" + DK.id);
       await api("/docs/" + DK.id, { method: "DELETE", any: true }).catch(() => {});
       META = null;
       return true;
@@ -419,12 +429,19 @@
     return false;
   }
   async function openDesk(id, o = {}) {
-    if (DK.doc && DK.id !== id && !(await dropIfEmpty())) await flushSave();
+    if (DK.doc && DK.id !== id && !(await dropIfEmpty())) { await flushSave(); clearTimeout(DK.retry); }
     if (!DK.doc || DK.id !== id || o.reload) {
       const d = await api("/docs/" + id, { any: true });
       DK.doc = d; DK.id = id; DK.dirty = false; DK.edit = !!o.edit;
       DK.front = "doc";
-    } else if (o.edit != null && o.edit !== DK.edit) { collect(); DK.edit = !!o.edit; }
+      // Changes this device couldn't save last time come back, and are saved now.
+      const dr = load("bn-draft-" + id, null);
+      if (dr && DRAFT_KEYS.some((k) => JSON.stringify(dr[k]) !== JSON.stringify(d[k]))) {
+        DRAFT_KEYS.forEach((k) => (d[k] = dr[k]));
+        DK.dirty = true; DK.edit = true;
+        setTimeout(() => { toast("Restored changes that hadn't been saved"); saveDoc(); }, 50);
+      } else if (dr) forget("bn-draft-" + id);
+    } else { collect(); if (o.edit != null && o.edit !== DK.edit) DK.edit = !!o.edit; }
     DK.hidden = false; DK.front = "doc";
     save("bn-desk", { id });
     drawDesk();
@@ -435,6 +452,8 @@
   async function closeDesk() {
     const dropped = await dropIfEmpty();
     if (!dropped) await flushSave();
+    if (!dropped && DK.dirty) toast("Not saved yet. Kept on this device; it comes back when you open it.");
+    clearTimeout(DK.retry);
     if (DK.id && !dropped) save("bn-desk-last", { id: DK.id });
     DK.doc = null; DK.id = 0; DK.ed = null; DK.edit = false;
     forget("bn-desk");
@@ -515,10 +534,49 @@
   }
 
   function status(t) { const s = document.getElementById("dkstatus"); if (s) s.textContent = t; }
+  // Every change is kept on this device (a draft) until the server has it, so nothing is lost to a dropped
+  // connection, a closed tab or iOS suspending the app. Drafts are saved on the next open, or when back online.
+  const DRAFT_KEYS = ["title", "subtitle", "passage", "source", "tags", "body"];
+  function keepDraft() {
+    if (!DK.doc || !DK.dirty) return;
+    collect();
+    const o = { base: DK.doc.updated_at };
+    DRAFT_KEYS.forEach((k) => (o[k] = DK.doc[k]));
+    save("bn-draft-" + DK.id, o);
+  }
   function dirty() {
     DK.dirty = true; status("Editing");
-    clearTimeout(DK.timer);
+    clearTimeout(DK.timer); clearTimeout(DK.dtimer);
+    DK.dtimer = setTimeout(keepDraft, 300);
     DK.timer = setTimeout(saveDoc, 1500);
+  }
+  // Push drafts of studies that aren't open (left from an earlier failed save).
+  async function flushDrafts() {
+    for (const k of Object.keys(localStorage)) {
+      const m = /^bn-draft-(\d+)$/.exec(k);
+      if (!m || (+m[1] === DK.id && DK.doc)) continue;
+      const dr = load(k, null);
+      if (!dr) continue;
+      const body = { base: dr.base };
+      DRAFT_KEYS.forEach((x) => (body[x] = dr[x]));
+      await api("/docs/" + m[1], { method: "PUT", any: true, body }).then(() => forget(k), (e) => { if (e.status === 404) forget(k); });
+    }
+  }
+  window.addEventListener("online", () => { if (DK.dirty) saveDoc(); flushDrafts().catch(() => {}); });
+  // A save that the server refused because another device saved first: keep this device's text if asked.
+  function conflict() {
+    document.querySelectorAll(".toast").forEach((t) => t.remove());
+    const t = document.createElement("div");
+    t.className = "toast sticky";
+    t.innerHTML = `<span>This study was changed on another device.</span><button class="linkish" data-k="mine">Keep mine</button><button class="linkish" data-k="theirs">Load theirs</button>`;
+    document.body.appendChild(t);
+    t.onclick = async (e) => {
+      const k = e.target.dataset && e.target.dataset.k;
+      if (!k) return;
+      t.remove();
+      if (k === "mine") { DK.force = true; DK.dirty = true; saveDoc(); }
+      else { forget("bn-draft-" + DK.id); DK.dirty = false; await openDesk(DK.id, { reload: true }); }
+    };
   }
   // Read the editor back into the document.
   function collect() {
@@ -529,22 +587,42 @@
       tags: v("edtags").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean), body: DK.ed.markdown(),
     });
   }
-  async function saveDoc() {
-    clearTimeout(DK.timer);
+  async function saveDoc(o = {}) {
+    clearTimeout(DK.timer); clearTimeout(DK.retry);
     if (!DK.doc || !DK.dirty) return;
     if (DK.saving) { DK.again = true; return DK.saving; }
-    collect();
-    const d = DK.doc, id = DK.id;
-    DK.dirty = false; status("Saving...");
-    DK.saving = api("/docs/" + id, { method: "PUT", any: true, body: { title: d.title, subtitle: d.subtitle, passage: d.passage, source: d.source, tags: d.tags, body: d.body, base: d.updated_at } })
-      .then((x) => { if (DK.id === id) { DK.doc.updated_at = x.updated_at; status("Saved"); deskClass(); } META = null; })
-      .catch((e) => { if (DK.id === id) { DK.dirty = true; status("Not saved"); } if (e.message !== "signed out") toast(e.message); })
+    keepDraft();
+    const d = DK.doc, id = DK.id, force = DK.force;
+    DK.dirty = false; DK.force = false; status("Saving...");
+    const body = { base: force ? undefined : d.updated_at };
+    DRAFT_KEYS.forEach((k) => (body[k] = d[k]));
+    if (d.kindNext) body.kind = d.kindNext;
+    DK.saving = api("/docs/" + id, { method: "PUT", any: true, keepalive: !!o.keepalive, body })
+      .then((x) => {
+        if (DK.id === id && DK.doc === d) {
+          d.updated_at = x.updated_at; d.kind = x.kind; delete d.kindNext;
+          if (!DK.dirty) { forget("bn-draft-" + id); status("Saved"); }
+          deskClass();
+        } else forget("bn-draft-" + id);
+        META = null;
+      })
+      .catch((e) => {
+        // The draft stays on this device either way.
+        if (DK.id !== id) return;
+        DK.dirty = true; status("Not saved");
+        if (e.status === 409) return conflict();
+        if (e.message === "signed out") return;
+        toast("Not saved yet. Kept on this device; trying again.");
+        DK.retry = setTimeout(() => saveDoc(), 8000);
+      })
       .finally(() => { DK.saving = null; if (DK.again) { DK.again = false; saveDoc(); } });
     return DK.saving;
   }
   async function flushSave() { if (DK.dirty) await saveDoc(); else if (DK.saving) await DK.saving; }
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && DK.dirty) saveDoc(); });
-  window.addEventListener("beforeunload", (e) => { if (DK.dirty) { saveDoc(); e.preventDefault(); e.returnValue = ""; } });
+  const leaving = () => { if (DK.dirty) { keepDraft(); saveDoc({ keepalive: true }); } };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leaving(); });
+  window.addEventListener("pagehide", leaving);
+  window.addEventListener("beforeunload", (e) => { if (DK.dirty) { leaving(); e.preventDefault(); e.returnValue = ""; } });
 
   function setMode(edit) {
     if (!DK.doc || edit === DK.edit) return;
@@ -596,13 +674,16 @@
         <p class="faint small" style="margin-top:14px">Created ${esc(date(d.created_at))}. Updated ${esc(date(d.updated_at))}.</p></div>`, { short: true });
     $p.querySelector('[data-m="kind"]').onclick = async () => {
       collect();
-      const x = await api("/docs/" + DK.id, { method: "PUT", any: true, body: { kind: d.kind === "note" ? "study" : "note", base: d.updated_at } }).catch((e) => toast(e.message));
-      if (x) { Object.assign(DK.doc, { kind: x.kind, updated_at: x.updated_at }); closePanel(); drawDesk(); META = null; }
+      await flushSave();
+      d.kindNext = d.kind === "note" ? "study" : "note";
+      DK.dirty = true;
+      await saveDoc();
+      closePanel(); drawDesk();
     };
     $p.querySelector('[data-m="del"]').onclick = async () => {
       if (!confirm(`Delete "${docName(d)}"? This cannot be undone.`)) return;
       await api("/docs/" + DK.id, { method: "DELETE", any: true });
-      DK.dirty = false; closePanel(); META = null;
+      DK.dirty = false; forget("bn-draft-" + DK.id); closePanel(); META = null;
       await closeDesk(); toast("Deleted");
       if (/^#\/(notes|search|)$/.test(location.hash) || location.hash === "#/") route();
     };
@@ -1503,6 +1584,7 @@
   window.addEventListener("hashchange", route);
   fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => {
     if (!me.signedIn) return showLogin();
+    setTimeout(() => flushDrafts().catch(() => {}), 1500);
     // Reopen the study that was open last time (tucked away on a phone).
     if (load("bn-com", 0) && wide()) setTimeout(openCom, 400);
     const open = load("bn-desk", null);

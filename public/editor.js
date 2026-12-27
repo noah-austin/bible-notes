@@ -10,8 +10,12 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const APP = /^\*\*(Application|Apply|Pray)\b[^*]*\*\*/i;
 
+  // A backslash keeps a character literal: \* is an asterisk, and \# \- \> at the start of a line are plain text.
   function inline(s) {
-    return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>");
+    const lit = [];
+    const t = String(s == null ? "" : s).replace(/\\([*#>\-\\])/g, (m, c) => "\u0000" + (lit.push(c) - 1) + "\u0001");
+    return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>")
+      .replace(/\u0000(\d+)\u0001/g, (m, i) => esc(lit[+i]));
   }
 
   function toHtml(md) {
@@ -42,10 +46,12 @@
   function inl(node) {
     let s = "";
     for (const c of node.childNodes) {
-      if (c.nodeType === 3) { s += c.nodeValue.replace(/\u00a0/g, " "); continue; }
+      if (c.nodeType === 3) { s += c.nodeValue.replace(/\u00a0/g, " ").replace(/[*\\]/g, "\\$&"); continue; }
       if (c.nodeType !== 1) continue;
       const tag = c.tagName;
       if (tag === "BR") { s += "\n"; continue; }
+      if (tag === "UL" || tag === "OL") continue; // a list inside a list item is written out after it
+      if (/^(P|DIV|LI|BLOCKQUOTE|H[1-6])$/.test(tag) && s && !/\s$/.test(s)) s += " ";
       const inner = inl(c);
       const weight = c.style && (c.style.fontWeight === "bold" || +c.style.fontWeight >= 600);
       const ital = c.style && c.style.fontStyle === "italic";
@@ -57,11 +63,14 @@
   }
   // "**word **" -> "**word** " (Markdown marks must hug the text).
   function wrap(t, mark) {
+    if (t.includes("\n")) return t.split("\n").map((l) => wrap(l, mark)).join("\n"); // marks can't cross a line break
     if (!t.trim()) return t;
     const lead = t.match(/^\s*/)[0], trail = t.match(/\s*$/)[0];
     return lead + mark + t.trim() + mark + trail;
   }
   const lines = (s) => s.split("\n").map((l) => l.replace(/\s+$/, "")).filter((l, i, a) => l.trim() || (i > 0 && i < a.length - 1));
+  // A paragraph line that starts like a heading, bullet or verse box is marked as plain text.
+  const guard = (l) => l.replace(/^(#{1,4}\s|[-*]\s|>)/, "\\$1");
   const tidy = (s) => s.replace(/\*\*\*\*/g, "").replace(/[ \t]+/g, " ").trim();
 
   const BLOCK = /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE)$/;
@@ -82,7 +91,14 @@
         return;
       }
       if (tag === "UL" || tag === "OL") {
-        const items = [...el.children].filter((c) => c.tagName === "LI").map((li) => tidy(inl(li).replace(/\n/g, " "))).filter(Boolean);
+        // Nested lists are kept as items of their own (the stored format has one level).
+        const items = [];
+        const walk = (list) => [...list.children].filter((c) => c.tagName === "LI").forEach((li) => {
+          items.push(tidy(inl(li).replace(/\n/g, " ")));
+          li.querySelectorAll(":scope > ul, :scope > ol").forEach(walk);
+        });
+        walk(el);
+        items.splice(0, items.length, ...items.filter(Boolean));
         if (items.length) blocks.push(items.map((t) => "- " + t).join("\n"));
         return;
       }
@@ -99,7 +115,7 @@
       }
       if (tag === "HR") return;
       // P, DIV and anything else: a paragraph. A teal box must start with its label.
-      let t = lines(inl(el)).map(tidy).join("\n").trim();
+      let t = lines(inl(el)).map(tidy).map(guard).join("\n").trim();
       if (!t) return;
       if (!APP.test(t) && /^(Application|Apply|Pray):\s/i.test(t)) t = t.replace(/^(\w+):/, "**$1:**");
       else if (el.classList && el.classList.contains("app") && !APP.test(t)) t = "**Application:** " + t;

@@ -104,7 +104,7 @@ app.get("/api/book/:book", wrap(async (req, res) => {
 // Plain-text preview of a note: headings dropped, list/quote markers and **bold** marks removed.
 const snip = (t, n = 180) => {
   const s = String(t || "").split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*(?:[-*>]|\d+\.)\s+/, ""))
-    .join(" ").replace(/\*\*?|__?/g, "").replace(/\s+/g, " ").trim();
+    .join(" ").replace(/(^|[^\\])(\*\*?|__?)/g, "$1").replace(/\\([*#>\-\\])/g, "$1").replace(/\s+/g, " ").trim();
   return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
 };
 app.get("/api/read/:book/:ch", wrap(async (req, res) => {
@@ -285,6 +285,8 @@ app.get("/api/export.md", wrap(async (req, res) => {
   res.setHeader("Content-Disposition", `attachment; filename="darash-${new Date().toISOString().slice(0, 10)}.md"`);
   res.send(`Darash export, ${new Date().toISOString().slice(0, 10)}: ${list.length} studies and notes.\n\n${md}\n`);
 }));
+
+app.all("/api/*", (req, res) => res.status(404).json({ error: "Not found." }));
 
 // ---- The app itself ----
 app.use(express.static(path.join(__dirname, "public"), { maxAge: 0, index: "index.html" }));

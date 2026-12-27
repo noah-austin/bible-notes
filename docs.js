@@ -1,6 +1,5 @@
 // Documents: each study (or single note) is one continuous document. Sections ("## Heading")
-// are filed under their verses in doc_refs. The old notes table is left as it was, so the
-// previous version of the app still works if we switch back.
+// are filed under their verses in doc_refs.
 const Refs = require("./public/refs.js");
 const Doc = require("./public/doc.js");
 const { pool, tx } = require("./db");
@@ -94,20 +93,22 @@ async function create(input) {
 }
 
 async function update(id, input) {
-  const old = await get(id);
-  if (!old) return null;
-  // Optimistic check: an editor on another device may have saved since this one loaded.
-  if (input.base && new Date(input.base).getTime() < new Date(old.updated_at).getTime() - 500) {
-    const e = new Error("This study was changed on another device. Reload to get the latest version.");
-    e.status = 409; throw e;
-  }
-  const d = clean(input, old);
-  await tx(async (c) => {
+  const found = await tx(async (c) => {
+    // Lock the row, then check that the editor saw the latest version: another device may have saved since it loaded.
+    const { rows } = await c.query("SELECT * FROM docs WHERE id = $1 FOR UPDATE", [id]);
+    const old = rows[0];
+    if (!old) return false;
+    if (input.base && new Date(input.base).getTime() < new Date(old.updated_at).getTime()) {
+      const e = new Error("This study was changed on another device.");
+      e.status = 409; throw e;
+    }
+    const d = clean(input, old);
     await c.query("UPDATE docs SET kind=$2, title=$3, subtitle=$4, passage=$5, source=$6, tags=$7, body=$8, updated_at=now() WHERE id=$1",
       [id, d.kind, d.title, d.subtitle, d.passage, d.source, d.tags, d.body]);
     await saveRefs(c, id, d);
+    return true;
   });
-  return get(id);
+  return found ? get(id) : null;
 }
 
 async function remove(id) {
@@ -214,7 +215,7 @@ async function chapter(book, ch) {
 // First words of a body as plain text.
 function preview(t, n = 140) {
   const s = String(t || "").split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*(?:[-*>]|\d+\.)\s+/, ""))
-    .join(" ").replace(/\*\*?|__?/g, "").replace(/\s+/g, " ").trim();
+    .join(" ").replace(/(^|[^\\])(\*\*?|__?)/g, "$1").replace(/\\([*#>\-\\])/g, "$1").replace(/\s+/g, " ").trim();
   return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
 }
 

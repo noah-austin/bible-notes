@@ -10,15 +10,15 @@
   boxes, `- ` bullets, a paragraph starting `**Application:**` for the teal box. `doc_refs` files each section
   under the verses its heading names ("Verses 2-4: Giving" uses the doc's passage for book and chapter;
   "8:1-4: The leper", "John 11:25") and the verses quoted in its verse boxes (main); other references in it are
-  mentions. Recomputed on every save (`Doc.file`). When making a new sheet for him, also import it as one doc:
+  mentions. Recomputed on every save (`Doc.file`). When making a new sheet for the owner, also import it as one doc:
   POST /api/docs (or /api/docs/bulk {docs: [...]}) with kind "study". Transcribed handwritten notes: one doc of
   kind "note" per passage, keeping his wording.
 - Categories (`docs.source`, `CATEGORIES` in docs.js, shown as a label on every listing): Precept Lesson Answers
-  (answers to a Precept workbook lesson; title "Lesson 5: Matthew 8-10"), Section Study (his own study of a
+  (answers to a Precept workbook lesson; title "Lesson 5: Matthew 8-10"), Section Study (the owner's own study of a
   passage; title the passage, "Matthew 8-10"), Topical Study, Sermon Notes, Life Group, Ready Men, Verse Notes (quick
   jots on a verse, labelled "Note"), Other. Kind "note" = a quick jot on a verse; kind "study" = a full printable document.
-- The old `notes`, `note_refs` and `study_info` tables are left untouched as the backup of the previous version
-  (branch `v1-backup`); the first boot of the new version converted them into docs. New work goes in `docs` only.
+- Studies and notes live only in `docs` / `doc_refs`. The first version's `notes`, `note_refs` and `study_info`
+  tables were converted into docs and then dropped (db.js migrate).
 - Commentary pane (`#cpane`, `DK.com`, `drawCom`): commentary on the chapter being read; follows chapter changes and
   verse taps scroll it. With a study also open: three columns at >= 1100px (`body.three`), else tabs (`DK.front`). Layout in `deskClass`.
 - The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 900px;
@@ -48,3 +48,7 @@
   `ANTHROPIC_API_KEY` set on Railway it also asks Claude for where they agree and differ, cached per verse in
   `commentary_compare` (redone when the commentaries change). `COMPARE_MODEL` overrides the model.
 - Bare references in a study body ("8:3") are filed under the book of the note's main passage (`Refs.extractIn`).
+- Saving: every change is kept as a local draft (`bn-draft-<id>`) until the server has it; drafts are restored on
+  open and pushed on start and when back online. A 409 offers "Keep mine" (save without `base`) or "Load theirs".
+- Stored Markdown uses backslash escapes for literal characters (`\*`, and `\#`, `\-`, `\>` at a line start);
+  editor.js writes them, `inline`/`inlineMd`/`Doc.plain` read them. Lists have one level (nested items are flattened).

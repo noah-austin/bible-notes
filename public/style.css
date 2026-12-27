@@ -651,3 +651,10 @@ body.pill-on main.wrap { padding-bottom: calc(var(--tab-h) + 90px + env(safe-are
 input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 0.65; }
 .ed-meta input::placeholder { font-style: italic; opacity: 0.55; }
 .panel > .uline { gap: 15px; } .panel > .uline button { font-size: 0.86rem; }
+/* Keyboard focus (Tab on the Magic Keyboard): a clear ring, never shown for taps or clicks. */
+a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; border-radius: 6px; }
+.bv:focus-visible, .w:focus-visible { outline-offset: 1px; }
+/* With a study or commentary open the text column is narrow: the side arrows step back so they don't sit on the text. */
+@media (min-width: 900px) { body.desk-open .edge-nav { opacity: 0.35; width: 28px; } body.desk-open .edge-nav:hover { opacity: 1; } }
+.toast.sticky { display: flex; align-items: center; gap: 14px; pointer-events: auto; }
+.toast.sticky .linkish { color: var(--gold-2); font-weight: 650; white-space: nowrap; }
