@@ -377,11 +377,11 @@
   if (deskW) document.documentElement.style.setProperty("--desk-w", deskW + "px");
 
   function deskClass() {
-    const open = !!DK.doc, shown = open && (wide() || !DK.hidden);
+    const com = DK.view === "com", open = !!DK.doc || com, shown = open && (wide() || !DK.hidden);
     document.body.classList.toggle("desk-open", shown);
     $desk.hidden = !shown;
     $pill.hidden = !(open && !shown);
-    if (open) $pill.innerHTML = `${icon("note", "sm")}<span>${esc(docName(DK.doc))}</span>`;
+    if (open) $pill.innerHTML = com ? `${icon("layers", "sm")}<span>Commentary</span>` : `${icon("note", "sm")}<span>${esc(docName(DK.doc))}</span>`;
   }
   window.addEventListener("resize", deskClass);
   $pill.onclick = () => { DK.hidden = false; deskClass(); };
@@ -410,8 +410,9 @@
     if (!DK.doc || DK.id !== id || o.reload) {
       const d = await api("/docs/" + id, { any: true });
       DK.doc = d; DK.id = id; DK.dirty = false; DK.edit = !!o.edit;
+      DK.view = "doc";
     } else if (o.edit != null && o.edit !== DK.edit) { collect(); DK.edit = !!o.edit; }
-    DK.hidden = false;
+    DK.hidden = false; DK.view = "doc";
     save("bn-desk", { id });
     drawDesk();
     deskClass();
@@ -419,6 +420,7 @@
   }
 
   async function closeDesk() {
+    if (DK.view === "com") return closeCom();
     const dropped = await dropIfEmpty();
     if (!dropped) await flushSave();
     if (DK.id && !dropped) save("bn-desk-last", { id: DK.id });
@@ -433,6 +435,7 @@
     ["quote", "Verse box", "Cmd Shift ."], ["app", "Application", "Cmd Shift A"], ["bold", "<b>B</b>", "Cmd B"], ["italic", "<i>I</i>", "Cmd I"]];
 
   function drawDesk() {
+    if (DK.view === "com") return drawCom();
     const d = DK.doc;
     const secs = Doc.sections(d.body).filter((s) => s.heading);
     $desk.innerHTML = `<div class="dk-split" id="dksplit" title="Drag to resize"></div>
@@ -442,6 +445,7 @@
         <span class="dk-status" id="dkstatus"></span>
         <div class="dk-acts">
           ${secs.length > 1 ? `<button class="icon-btn" data-dk="toc" aria-label="Sections" title="Sections">${icon("list")}</button>` : ""}
+          <button class="icon-btn" data-dk="com" aria-label="Commentary beside the text" title="Commentary (C)">${icon("layers")}</button>
           <button class="icon-btn" data-dk="print" aria-label="Print" title="Print">${icon("print")}</button>
           <button class="icon-btn" data-dk="more" aria-label="More" title="More">${icon("more")}</button>
           <button class="icon-btn" data-dk="close" aria-label="Close study" title="Close study (Cmd \\)">${icon("x")}</button>
@@ -600,6 +604,9 @@
       if (k === "read") setMode(false);
       if (k === "edit") setMode(true);
       if (k === "close") closeDesk();
+      if (k === "com") openCom();
+      if (k === "study") { DK.view = "doc"; forget("bn-com"); drawDesk(); deskClass(); }
+      if (k === "comsel") { DK.comSlug = b.dataset.slug; save("bn-com-slug", DK.comSlug); drawCom(); }
       if (k === "min") { DK.hidden = true; deskClass(); }
       if (k === "print") { collect(); if (DK.edit) setMode(false); setTimeout(() => window.print(), 50); }
       if (k === "toc") openToc();
@@ -629,12 +636,73 @@
   // Put something from the Bible side into the study at the cursor (switching to Edit if needed).
   function toDesk(fn) {
     if (!DK.doc) return false;
+    if (DK.view === "com") { collect(); DK.view = "doc"; drawDesk(); }
     if (!DK.edit) setMode(true);
     fn(DK.ed);
     if (!wide() && DK.hidden) toast("Added to " + docName(DK.doc));
     return true;
   }
   const deskTarget = () => (DK.doc && (collect(), true) ? `<span class="dk-target">${icon("note", "xs")}${esc(docName(DK.doc))}</span>` : "");
+
+  // ---------- commentary beside the text ----------
+  // The right pane can also hold commentary on the chapter you are reading. It follows you from chapter to
+  // chapter, and tapping a verse scrolls it to that verse. With a study open, the pane switches between the two.
+  DK.view = "doc"; DK.comSlug = load("bn-com-slug", "");
+  function openCom() {
+    collect();
+    if (DK.dirty) saveDoc();
+    DK.view = "com"; DK.hidden = false;
+    save("bn-com", 1);
+    drawCom();
+    deskClass();
+  }
+  function closeCom() {
+    forget("bn-com");
+    DK.view = "doc";
+    if (DK.doc) drawDesk(); else $desk.innerHTML = "";
+    deskClass();
+  }
+  async function drawCom() {
+    const rd = RD;
+    const head = (chips) => `<div class="dk-split" id="dksplit" title="Drag to resize"></div>
+      <div class="dk-head">
+        <button class="icon-btn dk-min" data-dk="min" aria-label="Show the Bible">${icon("left")}<span class="lbl">Bible</span></button>
+        ${DK.doc ? `<div class="seg dk-mode"><button data-dk="study">Study</button><button class="on">Commentary</button></div>` : `<span class="dk-title">Commentary${rd ? `<span class="faint"> on ${esc(rd.name)} ${rd.ch}</span>` : ""}</span>`}
+        <div class="dk-acts"><button class="icon-btn" data-dk="close" aria-label="Close commentary" title="Close commentary">${icon("x")}</button></div>
+      </div>${chips || ""}`;
+    if (!rd) {
+      $desk.innerHTML = head() + `<div class="dk-body"><div class="empty">Open a chapter to see its commentary here.</div></div>`;
+      return;
+    }
+    const keep = document.getElementById("dkbody");
+    const sameCh = $desk.dataset.ch === rd.book + ":" + rd.ch && keep;
+    if (!sameCh) $desk.innerHTML = head() + `<div class="dk-body" id="dkbody"><p class="faint small">Loading...</p></div>`;
+    const data = await cached(`/commentary/${rd.book}/${rd.ch}`).catch(() => ({ commentaries: [] }));
+    if (DK.view !== "com" || RD !== rd) return;
+    const list = data.commentaries.filter((c) => c.slug !== "tsk" && c.entries.length);
+    const pick = list.find((c) => c.slug === DK.comSlug) || list[0];
+    const chips = list.length > 1 ? `<div class="dk-tools">${list.map((c) => `<button data-dk="comsel" data-slug="${esc(c.slug)}" class="${c === pick ? "on" : ""}">${esc(c.short || c.title)}</button>`).join("")}</div>` : "";
+    const scroll = sameCh ? keep.scrollTop : 0;
+    $desk.dataset.ch = rd.book + ":" + rd.ch;
+    $desk.innerHTML = head(chips) + `<div class="dk-body" id="dkbody">${pick
+      ? `<article class="com-pane"><h1 class="sheet-title">${esc(rd.name)} ${rd.ch}</h1><p class="sheet-sub">${esc(pick.title)}${pick.author ? ", " + esc(pick.author) : ""}</p>
+          ${pick.entries.map((e) => comEntry(e, true)).join("")}</article>`
+      : `<div class="empty">No commentary on ${esc(rd.name)} ${rd.ch} yet. <a href="#/library">Import some</a>.</div>`}</div>`;
+    if (sameCh && pick && pick.slug === $desk.dataset.slug) document.getElementById("dkbody").scrollTop = scroll;
+    $desk.dataset.slug = pick ? pick.slug : "";
+  }
+  // Scroll the commentary pane to the entry covering a verse.
+  function comTo(v) {
+    if (DK.view !== "com" || $desk.hidden) return;
+    const body = document.getElementById("dkbody");
+    if (!body) return;
+    const es = [...body.querySelectorAll(".com-entry[data-vs]")];
+    const el = es.find((x) => +x.dataset.vs <= v && +x.dataset.ve >= v) || es.filter((x) => +x.dataset.vs <= v).pop();
+    if (!el) return;
+    body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 10;
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1400);
+  }
 
   async function viewDoc(id, params) {
     const anchor = params.get("at") || "";
@@ -650,7 +718,7 @@
   const KEYS = [
     ["Cmd K", "Go to a passage, or search"], ["/", "Search"], ["Left / Right", "Previous / next chapter"],
     ["Cmd E", "Switch the study between Read and Edit"], ["Cmd S", "Save now (it also saves as you type)"], ["Cmd \\", "Close or reopen the study"],
-    ["N", "New study"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
+    ["N", "New study"], ["C", "Commentary beside the text (again to close)"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
     ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8", "Bullets"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
   ];
   function openKeys() {
@@ -665,8 +733,8 @@
     if (mod && !e.altKey && !e.shiftKey && k === "e") { if (DK.doc) { e.preventDefault(); setMode(!DK.edit); } return; }
     if (mod && e.key === "\\") {
       e.preventDefault();
-      if (DK.doc && (wide() || !DK.hidden)) closeDesk();
-      else if (DK.doc) { DK.hidden = false; deskClass(); }
+      if ((DK.doc || DK.view === "com") && (wide() || !DK.hidden)) closeDesk();
+      else if (DK.doc || DK.view === "com") { DK.hidden = false; deskClass(); }
       else { const o = load("bn-desk-last", null); if (o) openDesk(o.id).catch(() => {}); }
       return;
     }
@@ -677,6 +745,7 @@
       if (a) { e.preventDefault(); location.hash = a.getAttribute("href"); }
       return;
     }
+    if (k === "c") { e.preventDefault(); if (DK.view === "com") closeCom(); else openCom(); return; }
     if (k === "n") { e.preventDefault(); newStudy(RD ? `${RD.name} ${RD.ch}` : ""); return; }
     if (e.key === "?") { e.preventDefault(); openKeys(); return; }
     if (/^[1-4]$/.test(e.key)) { const t = $tabs.querySelectorAll("a")[+e.key - 1]; if (t) { e.preventDefault(); location.hash = t.getAttribute("href"); } }
@@ -806,6 +875,7 @@
       const bv = e.target.closest(".bv");
       if (!bv) return;
       const v = +bv.dataset.v;
+      if (DK.view === "com" && !$desk.hidden && !e.target.closest(".w")) { document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")); bv.classList.add("sel"); return comTo(v); }
       const w = e.target.closest(".w");
       if (w && RD.words) return openWord(RD.book, RD.ch, v, { i: [...bv.querySelectorAll(".w")].indexOf(w) });
       openVerse(RD.book, RD.ch, v);
@@ -873,6 +943,7 @@
         const shown = pick ? list.filter((c) => c.slug === pick) : list;
         body = `<div class="chips"><a class="chip ${pick ? "" : "on"}" href="#/read/${book}/${ch}?tab=commentary">All</a>${list.map((c) => `<a class="chip ${c.slug === pick ? "on" : ""}" href="#/read/${book}/${ch}?tab=commentary&c=${c.slug}">${esc(c.short || c.title)}</a>`).join("")}</div>`
           + comGroups(shown, { openAll: !!pick || list.length === 1, openFirst: true }) + `<p class="attr"><a href="#/library">Commentary library</a></p>`;
+        body = `<p><button class="btn" id="combeside">${icon("layers")}Read beside the text</button></p>` + body;
       }
     } else if (mode === "notes") {
       const hits = (d.sections || []).sort((a, b) => (a.vs || 0) - (b.vs || 0) || b.main - a.main);
@@ -893,9 +964,12 @@
       <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
       ${prev ? `<a class="edge-nav p" href="${href(prev)}" aria-label="Previous chapter">${icon("left")}</a>` : ""}${next ? `<a class="edge-nav n" href="${href(next)}" aria-label="Next chapter">${icon("right")}</a>` : ""}`;
     if (mode === "read") bindScripture();
+    if (DK.view === "com") drawCom().then(() => focus && comTo(focus));
     if (mode === "notes") document.getElementById("newhere").onclick = () => newStudy(label);
     if (mode === "commentary") {
       bindMore($app);
+      const cb = document.getElementById("combeside");
+      if (cb) cb.onclick = () => { if (params.get("c")) { DK.comSlug = params.get("c"); save("bn-com-slug", DK.comSlug); } location.hash = `#/read/${book}/${ch}`; setTimeout(openCom, 50); };
       if (focus) { const el = [...$app.querySelectorAll(".com[open] .com-entry[data-vs]")].find((x) => +x.dataset.vs <= focus && +x.dataset.ve >= focus); if (el) setTimeout(() => el.scrollIntoView({ block: "start" }), 50); }
     }
     if (mode === "study") {
@@ -1386,6 +1460,7 @@
   fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => {
     if (!me.signedIn) return showLogin();
     // Reopen the study that was open last time (tucked away on a phone).
+    if (load("bn-com", 0) && wide()) setTimeout(openCom, 400);
     const open = load("bn-desk", null);
     if (open && !/^#\/doc\//.test(location.hash)) openDesk(open.id).then(() => { if (!wide()) { DK.hidden = true; deskClass(); } }).catch(() => forget("bn-desk"));
     // Open where you left off, like a Bible on the nightstand.

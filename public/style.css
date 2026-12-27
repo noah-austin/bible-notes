@@ -641,3 +641,8 @@ html[data-theme="night"] .cat-sermon-notes { background: #1d2633; color: #9db6dc
 .quick { margin: 0 0 8px; }
 .quick textarea { min-height: 84px; margin-bottom: 8px; font-size: 0.98rem; }
 .hgroups + h2 { margin-top: 30px; }
+.dk-title { font-weight: 650; font-size: 0.95rem; margin-left: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.dk-tools button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+html[data-theme="night"] .dk-tools button.on { background: var(--gold); color: #17130b; border-color: var(--gold); }
+.com-pane .sheet-title { margin-top: 12px; }
+.com-pane .com-entry { scroll-margin-top: 10px; border-radius: 8px; }

@@ -14,9 +14,12 @@ section under those verses, so it shows up while you read them.
 - **Side by side.** On iPad and computer screens the open study sits on the right, the Bible on the left (drag the
   divider to resize). Tap a verse or word on the left to quote it, insert the reference or add the Greek/Hebrew word
   to the study. On a phone the study fills the screen and a Bible button tucks it away.
+- **Commentary beside the text.** Press C (or the layers button, or "Read beside the text" on a chapter's Commentary
+  tab) to open a commentary in the right pane. It follows you from chapter to chapter; tapping a verse number scrolls it
+  to that verse. With a study open, the pane switches between Study and Commentary.
 - **Filed under verses.** A section's heading verses and quoted verses are its main passage; other references are
   mentions. Reading a chapter shows a gold mark where one of your sections starts; tapping a verse number lists them.
-- **Keyboard.** Cmd K go to or search, Cmd E read/edit, Cmd S save, Cmd \\ close or reopen the study, N new study,
+- **Keyboard.** Cmd K go to or search, Cmd E read/edit, Cmd S save, Cmd \\ close or reopen the study, N new study, C commentary beside the text,
   / search, Left/Right chapters, ? for the list.
 - **Search.** A reference finds the sections on that passage; words search your studies, the Field Guide and the
   commentaries, and list the verses the topic keeps returning to.

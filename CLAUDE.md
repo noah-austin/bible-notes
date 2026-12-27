@@ -19,6 +19,8 @@
   jots on a verse, labelled "Note"), Other. Kind "note" = a quick jot on a verse; kind "study" = a full printable document.
 - The old `notes`, `note_refs` and `study_info` tables are left untouched as the backup of the previous version
   (branch `v1-backup`); the first boot of the new version converted them into docs. New work goes in `docs` only.
+- The right pane can also show commentary on the chapter being read (`DK.view = "com"`, `drawCom`); it follows
+  chapter changes and verse taps scroll it.
 - The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 900px;
   full screen with a Bible button on phones). Verse and word panels rise from the bottom of the Bible side while a
   study is open and offer "Quote the verse", "Insert reference" and "Add to study". Keyboard shortcuts are listed
