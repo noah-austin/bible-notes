@@ -84,72 +84,20 @@ app.use("/api", express.json({ limit: "10mb" }));
 // Greek/Hebrew text and lexicon never change between deploys of the data: let the browser keep them a day.
 app.use(["/api/lang", "/api/word"], (req, res, next) => { res.setHeader("Cache-Control", "private, max-age=86400"); next(); });
 
-// ---- Notes API ----
+// ---- API ----
 const wrap = (fn) => (req, res) => fn(req, res).catch((e) => {
   console.error(e);
   res.status(500).json({ error: "Something went wrong." });
 });
-const opts = (q) => ({ source: q.source || "", tag: q.tag || "", study: q.study || "", limit: q.limit });
 
 app.get("/api/meta", wrap(async (req, res) => {
   const tags = await docs.tags();
   res.json({ sources: docs.CATEGORIES, books: Refs.BOOKS, tags, counts: await docs.counts(), topics: tags.filter((t) => !db.STRUCTURAL.test(t.tag)) });
 }));
-app.get("/api/notes", wrap(async (req, res) => {
-  if (req.query.q && String(req.query.q).trim()) {
-    const out = await db.search(req.query.q, opts(req.query));
-    if (!req.query.source && !req.query.tag) {
-      out.fieldGuide = out.kind === "ref"
-        ? (out.ref.ch ? fg.forPassage(out.ref.book, out.ref.ch, out.ref.ch2 ? null : out.ref.vs, out.ref.ve) : [])
-        : fg.search(req.query.q);
-      if (out.kind === "text") {
-        out.commentary = await db.searchCommentary(String(req.query.q).trim(), 15);
-        out.keyVerses = await keyVerses(out.notes.slice(0, 40), out.fieldGuide);
-      }
-    }
-    return res.json(out);
-  }
-  res.json({ kind: "recent", notes: await db.list(opts(req.query)) });
-}));
-app.get("/api/notes/:id", wrap(async (req, res) => {
-  const n = await db.get(+req.params.id);
-  if (!n) return res.status(404).json({ error: "Not found." });
-  // Where the note sits in its study: part x of y, with the parts before and after it.
-  if (n.study) {
-    const parts = (await db.studyNotes(n.study)).map((x) => ({ id: x.id, title: x.title, passage: x.passage }));
-    const i = parts.findIndex((x) => x.id === n.id);
-    n.studyNav = { index: i + 1, total: parts.length, prev: parts[i - 1] || null, next: parts[i + 1] || null };
-  }
-  res.json(n);
-}));
-app.post("/api/notes", wrap(async (req, res) => {
-  const body = req.body || {};
-  if (!String(body.body || "").trim() && !String(body.title || "").trim()) return res.status(400).json({ error: "A note needs a title or text." });
-  res.status(201).json(await db.create(body));
-}));
-// Many notes at once, e.g. transcribed pages: { notes: [ {title, passage, body, source, tags}, ... ] }
-app.post("/api/notes/bulk", wrap(async (req, res) => {
-  const list = Array.isArray(req.body && req.body.notes) ? req.body.notes.slice(0, 500) : [];
-  const ids = [];
-  for (const n of list) if (String(n.body || n.title || "").trim()) ids.push((await db.create(n)).id);
-  res.status(201).json({ created: ids.length, ids });
-}));
-app.put("/api/notes/:id", wrap(async (req, res) => {
-  const n = await db.update(+req.params.id, req.body || {});
-  n ? res.json(n) : res.status(404).json({ error: "Not found." });
-}));
-app.delete("/api/notes/:id", wrap(async (req, res) => {
-  (await db.remove(+req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: "Not found." });
-}));
-app.get("/api/chapter/:book/:ch", wrap(async (req, res) => {
-  const book = +req.params.book, ch = +req.params.ch;
-  if (!(book >= 1 && book <= 66 && ch >= 1 && ch <= Refs.chapters(book))) return res.status(404).json({ error: "No such chapter." });
-  res.json({ book, ch, name: Refs.name(book), chapters: Refs.chapters(book), notes: await db.chapter(book, ch) });
-}));
 app.get("/api/book/:book", wrap(async (req, res) => {
   const book = +req.params.book;
   if (!(book >= 1 && book <= 66)) return res.status(404).json({ error: "No such book." });
-  res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await db.counts(book) });
+  res.json({ book, name: Refs.name(book), chapters: Refs.chapters(book), counts: await docs.chapterCounts(book) });
 }));
 // ---- Original languages ----
 // ---- Reading and connections ----
@@ -159,25 +107,6 @@ const snip = (t, n = 180) => {
     .join(" ").replace(/\*\*?|__?/g, "").replace(/\s+/g, " ").trim();
   return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
 };
-const lite = (n) => ({ id: n.id, title: n.title, passage: n.passage, source: n.source, tags: n.tags, study: n.study, part: n.part, updated_at: n.updated_at, snippet: snip(n.body) });
-
-// The verses a topic keeps coming back to: cited by your matching notes (weighted) and matching Field Guide pages.
-async function keyVerses(notes, fgPages) {
-  const tally = new Map();
-  const add = (r, w, kind) => {
-    if (r.vs == null) return;
-    const ve = r.ve && r.ve < 200 ? r.ve : null;
-    const k = [r.book, r.ch, r.vs, ve].join(".");
-    if (!tally.has(k)) tally.set(k, { book: r.book, ch: r.ch, vs: r.vs, ve, score: 0, notes: 0, fg: 0 });
-    const t = tally.get(k);
-    t.score += w; t[kind]++;
-  };
-  for (const r of await db.refsOf(notes.map((n) => n.id))) add(r, r.main ? 3 : 2, "notes");
-  for (const v of fg.versesOf((fgPages || []).map((p) => p.key))) add(v, 1 + v.pages, "fg");
-  return [...tally.values()].sort((a, b) => b.score - a.score).slice(0, 10)
-    .map((t) => ({ ...t, label: Refs.format(t), text: snip(english.verses(t.book, t.ch, t.vs, t.ve), 220) }));
-}
-
 app.get("/api/read/:book/:ch", wrap(async (req, res) => {
   const b = +req.params.book, c = +req.params.ch;
   if (!(b >= 1 && b <= 66) || !(c >= 1 && c <= Refs.chapters(b))) return res.status(404).json({ error: "No such chapter." });
@@ -192,23 +121,6 @@ app.get("/api/text/:book/:ch", (req, res) => {
   const b = +req.params.book, c = +req.params.ch, vs = +req.query.v || 0, ve = +req.query.ve || 0;
   res.json({ translation: english.SHORT, text: vs ? english.verses(b, c, vs, ve) : "" });
 });
-app.get("/api/notes/:id/connected", wrap(async (req, res) => {
-  const c = await db.connected(+req.params.id);
-  if (!c) return res.status(404).json({ error: "Not found." });
-  const main = c.note.refs.filter((r) => r.main);
-  const refs = (main.length ? main : c.note.refs).slice(0, 6);
-  const seen = new Set(), pages = [];
-  for (const r of refs) for (const p of fg.forPassage(r.book, r.ch, r.vs, r.ve && r.ve < 200 ? r.ve : r.vs)) if (!seen.has(p.key)) { seen.add(p.key); pages.push(p); }
-  // Field Guide pages on the same topic (by title and tags), not already listed.
-  const topical = fg.search([c.note.title, ...c.note.tags].join(" "), 6).filter((p) => !seen.has(p.key));
-  res.json({
-    sameVerses: c.sameVerses.map((n) => ({ ...lite(n), on: Refs.format({ book: n.book, ch: n.ch, vs: n.vs, ve: n.ve }) })),
-    sameTags: c.sameTags.map((n) => ({ ...lite(n), shared: n.shared })),
-    fieldGuide: pages, fieldGuideTopic: c.note.title || c.note.tags.length ? topical : [],
-    passageText: main[0] && main[0].vs ? { label: Refs.format(main[0]), text: english.verses(main[0].book, main[0].ch, main[0].vs, main[0].ve && main[0].ve < 200 ? main[0].ve : null) } : null,
-  });
-}));
-
 // ---- Documents: each study is one document; its sections are filed under their verses ----
 const docLite = (d) => ({ id: d.id, kind: d.kind, title: d.title, subtitle: d.subtitle, passage: d.passage, source: d.source, tags: d.tags,
   updated_at: d.updated_at, created_at: d.created_at, sections: d.sections, preview: snip(d.head, 200) });
@@ -267,37 +179,6 @@ app.get("/api/search", wrap(async (req, res) => {
   const keyVerses = [...tally.values()].sort((a, b) => b.score - a.score).slice(0, 8)
     .map((t) => ({ ...t, label: Refs.format(t), text: snip(english.verses(t.book, t.ch, t.vs, t.ve && t.ve < 200 ? t.ve : null), 200) }));
   res.json({ kind: "text", q, hits, fieldGuide: fgPages, keyVerses, commentary: await db.searchCommentary(q, 12) });
-}));
-
-// ---- Studies (previous version): notes that belong together, in order ----
-app.get("/api/studies", wrap(async (req, res) => res.json(await db.studies())));
-app.get("/api/studies/:name", wrap(async (req, res) => {
-  const notes = await db.studyNotes(String(req.params.name));
-  notes.length ? res.json({ name: req.params.name, ...(await db.studyInfo(String(req.params.name))), notes }) : res.status(404).json({ error: "No such study." });
-}));
-app.put("/api/studies/:name", wrap(async (req, res) => {
-  const b = req.body || {};
-  const name = b.name !== undefined ? await db.renameStudy(String(req.params.name), b.name) : String(req.params.name);
-  if (!name) return res.status(400).json({ error: "A study needs a name." });
-  if (b.subtitle !== undefined) await db.setSubtitle(name, b.subtitle);
-  res.json({ name });
-}));
-app.put("/api/studies/:name/order", wrap(async (req, res) => {
-  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(Number).filter(Boolean).slice(0, 1000) : [];
-  await db.orderStudy(String(req.params.name), ids);
-  res.json({ ok: true });
-}));
-
-// ---- Notes library ----
-app.get("/api/notes-overview", wrap(async (req, res) => {
-  const o = await db.overview();
-  res.json({ ...o, books: o.books.map((b) => ({ ...b, name: Refs.name(b.book) })), tags: (await db.tags()).filter((t) => !db.STRUCTURAL.test(t.tag)) });
-}));
-app.get("/api/book/:book/notes", wrap(async (req, res) => {
-  const b = +req.params.book;
-  if (!(b >= 1 && b <= 66)) return res.status(404).json({ error: "No such book." });
-  const rows = await db.bookNotes(b);
-  res.json({ book: b, name: Refs.name(b), notes: rows.map((n) => ({ ...lite(n), refs: n.refs, at: { ch: n.at_ch, vs: n.at_vs, ve: n.at_ve, main: n.at_main } })) });
 }));
 
 // ---- Commentary comparison (needs ANTHROPIC_API_KEY) ----
@@ -388,13 +269,12 @@ app.get("/api/word/:strong", (req, res) => {
   d ? res.json(d) : res.status(404).json({ error: "Word not found." });
 });
 // Which verses of a chapter have notes (for the study view).
-app.get("/api/verse-counts/:book/:ch", wrap(async (req, res) => res.json(await db.verseCounts(+req.params.book, +req.params.ch))));
-app.post("/api/reindex", wrap(async (req, res) => res.json({ notes: await db.reindex(), docs: await docs.reindex() })));
+app.post("/api/reindex", wrap(async (req, res) => res.json({ docs: await docs.reindex() })));
 
 // ---- Export: everything, as JSON or Markdown ----
 app.get("/api/export.json", wrap(async (req, res) => {
   res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.json"`);
-  res.json({ exported: new Date().toISOString(), docs: await docs.all(), notes: await db.all() });
+  res.json({ exported: new Date().toISOString(), docs: await docs.all() });
 }));
 app.get("/api/export.md", wrap(async (req, res) => {
   const list = await docs.all();

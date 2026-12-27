@@ -19,7 +19,7 @@ async function migrate() {
       title      text NOT NULL DEFAULT '',
       subtitle   text NOT NULL DEFAULT '',
       passage    text NOT NULL DEFAULT '',
-      source     text NOT NULL DEFAULT 'Personal study',
+      source     text NOT NULL DEFAULT 'Verse Notes',
       tags       text[] NOT NULL DEFAULT '{}',
       body       text NOT NULL DEFAULT '',
       created_at timestamptz NOT NULL DEFAULT now(),
@@ -52,42 +52,6 @@ async function migrate() {
       WHEN source IN ('Personal study', 'Personal') THEN 'Verse Notes' ELSE source END
     WHERE source IN ('Saturday Precept', 'Sermon', 'Life group', 'Personal study', 'Personal')`);
   await pool.query("ALTER TABLE docs ALTER COLUMN source SET DEFAULT 'Verse Notes'");
-  const { rows: [d] } = await pool.query("SELECT count(*)::int AS n FROM docs");
-  const { rows: [n] } = await pool.query("SELECT count(*)::int AS n FROM notes");
-  if (!d.n && n.n) await fromNotes();
-}
-
-// One-time conversion: each study becomes one document (its sections under "## " headings,
-// sub-headings demoted to "### "), each single note its own document.
-async function fromNotes() {
-  const { rows: notes } = await pool.query("SELECT * FROM notes ORDER BY study, part, id");
-  const { rows: info } = await pool.query("SELECT name, subtitle FROM study_info").catch(() => ({ rows: [] }));
-  const sub = Object.fromEntries(info.map((r) => [r.name, r.subtitle]));
-  const { rows: refs } = await pool.query("SELECT note_id, book, chapter FROM note_refs WHERE main");
-  const studies = new Map();
-  for (const x of notes) if (x.study) (studies.get(x.study) || studies.set(x.study, []).get(x.study)).push(x);
-  for (const [name, parts] of studies) {
-    const ids = new Set(parts.map((p) => p.id));
-    const body = parts.map((p) => `## ${p.title || p.passage || "Section"}\n\n${demote(p.body)}`).join("\n\n");
-    const tags = [...new Set(parts.flatMap((p) => p.tags))].filter((t) => !/^(overview|homework|word-study)$/.test(t)).slice(0, 30);
-    await create({ kind: "study", title: name, subtitle: sub[name] || "", source: parts[0].source, tags,
-      passage: spanOf(refs.filter((r) => ids.has(r.note_id))), body, created_at: parts[0].created_at });
-  }
-  for (const x of notes.filter((x) => !x.study))
-    await create({ kind: "note", title: x.title, passage: x.passage, source: x.source, tags: x.tags, body: x.body, created_at: x.created_at });
-}
-const demote = (b) => String(b || "").replace(/^#{1,3}\s+/gm, "### ");
-
-// "Matthew 8-10", "John 11, 14; 1 Thessalonians 4"; empty for topical studies (3+ books).
-function spanOf(refs) {
-  const by = new Map();
-  for (const r of refs) { if (!by.has(r.book)) by.set(r.book, new Set()); by.get(r.book).add(r.chapter); }
-  if (!by.size || by.size > 2) return "";
-  return [...by].sort((a, b) => a[0] - b[0]).map(([b, chs]) => {
-    const c = [...chs].sort((x, y) => x - y), runs = [];
-    for (const x of c) { const l = runs[runs.length - 1]; if (l && x === l[1] + 1) l[1] = x; else runs.push([x, x]); }
-    return runs.map(([a, z]) => Refs.name(b) + " " + (a === z ? a : a + "-" + z)).join("; ");
-  }).join("; ");
 }
 
 function clean(input, old = {}) {
@@ -230,20 +194,28 @@ async function byText(q) {
 // What the reader needs for a chapter: per verse, the sections filed there (main) and mentions.
 async function chapter(book, ch) {
   const { rows } = await pool.query(
-    `SELECT r.doc_id, r.sec, r.anchor, r.heading, r.chapter, r.ch2, r.vs, r.ve, r.main, d.title, d.kind, d.source
+    `SELECT r.doc_id, r.sec, r.anchor, r.heading, r.chapter, r.ch2, r.vs, r.ve, r.main, d.title, d.kind, d.source, left(d.body, 400) AS head
      FROM doc_refs r JOIN docs d ON d.id = r.doc_id
      WHERE r.book = $1 AND r.chapter <= $2 AND coalesce(r.ch2, r.chapter) >= $2`, [book, ch]);
   const docs = new Map();
   const starts = {}; // verse -> sections whose passage starts there
   for (const r of rows) {
-    if (!docs.has(r.doc_id)) docs.set(r.doc_id, { id: r.doc_id, title: r.title, kind: r.kind, source: r.source, sections: 0, main: false });
+    if (!docs.has(r.doc_id)) docs.set(r.doc_id, { id: r.doc_id, title: r.title, kind: r.kind, source: r.source, sections: 0, main: false, at: "", preview: preview(r.head) });
     const d = docs.get(r.doc_id);
     if (r.main) { d.main = true; if (r.sec >= 0) d.sections++; }
+    // Where a note sits in this chapter, e.g. "8:1-4" (empty when it covers the whole chapter).
+    if (r.main && r.vs != null && r.chapter === ch && !r.ch2 && (!d.at || r.sec < 0)) d.at = `${ch}:${r.vs}${r.ve && r.ve !== r.vs ? "-" + r.ve : ""}`;
     if (r.main && r.vs != null && r.chapter === ch && !r.ch2) {
       (starts[r.vs] = starts[r.vs] || []).push({ doc: r.doc_id, anchor: r.anchor, heading: r.heading, title: r.title, ve: r.ve });
     }
   }
   return { docs: [...docs.values()].sort((a, b) => b.main - a.main || b.sections - a.sections), starts };
+}
+// First words of a body as plain text.
+function preview(t, n = 140) {
+  const s = String(t || "").split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*(?:[-*>]|\d+\.)\s+/, ""))
+    .join(" ").replace(/\*\*?|__?/g, "").replace(/\s+/g, " ").trim();
+  return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
 }
 
 async function tags() {
@@ -272,4 +244,4 @@ async function reindex() {
   return rows.length;
 }
 
-module.exports = { CATEGORIES, migrate, create, update, remove, get, list, byRef, byText, chapter, tags, counts, chapterCounts, all, reindex, spanOf, fromNotes };
+module.exports = { CATEGORIES, migrate, create, update, remove, get, list, byRef, byText, chapter, tags, counts, chapterCounts, all, reindex };

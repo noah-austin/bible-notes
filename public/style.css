@@ -131,12 +131,10 @@ html[data-theme="night"] .btn.primary { background: var(--gold); border-color: v
 .chip .n { color: var(--ink-3); font-size: 0.76rem; }
 .field { margin-bottom: 14px; }
 .field label { display: block; font-size: 0.8rem; font-weight: 650; color: var(--ink-2); margin-bottom: 5px; }
-.field .hint { font-size: 0.78rem; color: var(--ink-3); margin-top: 4px; }
 input[type="text"], input[type="search"], input[type="password"], select, textarea {
   width: 100%; padding: 11px 13px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); outline: none; font-size: 1rem; }
 input:focus, select:focus, textarea:focus { border-color: var(--gold-2); box-shadow: 0 0 0 3px var(--gold-soft); }
 textarea { min-height: 42vh; resize: vertical; line-height: 1.6; font-family: var(--serif); font-size: 1.02rem; }
-.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--tab-h) + 22px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 80;
   background: var(--ink); color: var(--paper); padding: 9px 18px; border-radius: 999px; font-size: 0.9rem; font-weight: 600; box-shadow: var(--shadow); }
 .empty { padding: 34px 10px; text-align: center; color: var(--ink-2); }
@@ -171,9 +169,6 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .continue { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 18px; border-radius: var(--radius);
   background: linear-gradient(135deg, var(--gold-soft), var(--surface)); border: 1px solid var(--gold-line); color: var(--ink); margin: 6px 0 4px; }
 .continue .ref { font-family: var(--serif); font-size: 1.3rem; font-weight: 600; }
-.quick-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 10px 0; }
-.quick-links a { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--rule-2); color: var(--ink); font-weight: 600; font-size: 0.92rem; }
-.quick-links a svg { color: var(--gold); }
 
 /* ---------- reading ---------- */
 .ch-head { text-align: center; margin: 20px 0 18px; }
@@ -268,7 +263,6 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .strip.rtl { direction: rtl; }
 .strip::-webkit-scrollbar { display: none; }
 .strip .wd { flex: none; }
-.lex-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 
 /* verse panel pieces */
 .quick textarea { min-height: 64px; font-size: 0.98rem; }
@@ -328,32 +322,12 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .themes { display: flex; gap: 10px; }
 .themes button { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--rule); }
 .themes button.on { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
-.preview { font-family: var(--serif); font-size: var(--read-size); line-height: var(--read-lh); color: var(--ink); margin: 6px 0 8px; }
+.preview { font-family: var(--serif); font-size: var(--read-size); line-height: var(--read-lh); color: var(--ink); margin: 6px 0 8px; }/* ---------- notes library ---------- */
 
-/* ---------- notes library ---------- */
-.how { display: grid; grid-template-columns: 28px 1fr; gap: 10px 12px; align-items: start; font-size: 0.88rem; line-height: 1.45; }
-.how .b { width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
-.how .b.g { background: var(--gold-soft); color: var(--gold); }
-.how .b.t { background: var(--teal-soft); color: var(--teal); }
-.how .b.n { background: var(--raised); color: var(--ink-2); }
-.how .b svg.i { width: 16px; height: 16px; }
-.how b { color: var(--ink); }
-.stat-row { display: flex; gap: 10px; margin: 4px 0 10px; }
-.stat { flex: 1; background: var(--surface); border: 1px solid var(--rule-2); border-radius: 12px; padding: 10px 12px; }
-.stat b { display: block; font-family: var(--serif); font-size: 1.4rem; font-weight: 600; line-height: 1.2; }
-.stat span { font-size: 0.76rem; color: var(--ink-3); font-weight: 600; }
 .bar { height: 3px; border-radius: 2px; background: var(--rule-2); margin-top: 6px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--gold-2); border-radius: 2px; }
-.bk-item .t { font-family: var(--serif); font-weight: 600; }
-.at { font-weight: 700; color: var(--gold); font-size: 0.78rem; }
-.fab { position: fixed; right: 18px; bottom: calc(var(--tab-h) + 18px + env(safe-area-inset-bottom)); z-index: 25; width: 54px; height: 54px; border-radius: 50%;
-  background: var(--ink); color: var(--paper); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
-html[data-theme="night"] .fab { background: var(--gold); color: #17130b; }
-.fab svg.i { width: 26px; height: 26px; stroke-width: 2; }
+.at { font-weight: 700; color: var(--gold); font-size: 0.78rem; }/* ---------- note page ---------- */
 
-/* ---------- note page ---------- */
-.note-head .passage { font-family: var(--serif); color: var(--gold); font-weight: 600; font-size: 1rem; }
-.note-head .m { font-size: 0.82rem; color: var(--ink-3); margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .filed { border-radius: var(--radius); background: var(--raised); padding: 12px 14px; margin: 14px 0; font-size: 0.86rem; }
 .filed .lbl { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); display: block; margin: 8px 0 2px; }
 .filed .lbl:first-child { margin-top: 0; }
@@ -364,8 +338,6 @@ html[data-theme="night"] .fab { background: var(--gold); color: #17130b; }
 .note-body li { margin: 3px 0; }
 .note-body a.ref { color: var(--teal); border-bottom: 1px solid var(--teal-soft); }
 .passage-text { font-family: var(--serif); font-size: 0.98rem; line-height: 1.6; color: var(--ink-2); border-left: 3px solid var(--gold-line); padding: 2px 0 2px 14px; margin: 8px 0 14px; }
-.detected { margin-top: 8px; font-size: 0.8rem; color: var(--ink-3); }
-.detected .chips { margin: 4px 0; }
 
 /* ---------- field guide ---------- */
 .say, .ask { border-radius: 12px; padding: 10px 14px; margin: 8px 0; font-size: 0.98rem; line-height: 1.5; }
@@ -392,19 +364,12 @@ html[data-theme="night"] .fab { background: var(--gold); color: #17130b; }
 body.signed-out .tabbar, body.signed-out .top { display: none; }
 
 @media (max-width: 380px) { html { font-size: 16px; } .bk-list { column-gap: 12px; } }
-@media print { .top, .tabbar, .panel, .scrim, .fab, .edge-nav { display: none !important; } }
+@media print { .top, .tabbar, .panel, .scrim, .edge-nav { display: none !important; } }
 
 /* ---- Studies: notes that belong together, in order ---- */
 .kind { display: inline-block; font-family: var(--sans); font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--teal); background: var(--teal-soft); border-radius: 5px; padding: 2px 6px; margin-right: 7px; vertical-align: 2px; }
-.how-box { border-bottom: 1px solid var(--rule-2); padding: 2px 0 12px; margin: 4px 0 12px; }
-.how-box summary { cursor: pointer; font-size: 0.86rem; font-weight: 650; color: var(--teal); list-style: none; padding: 6px 0; }
-.how-box summary::-webkit-details-marker { display: none; }
-.how-box .how { margin-top: 8px; }
 .study-t { font-family: var(--serif); font-size: 1.05rem; font-weight: 600; }
-.crumb { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--teal); font-weight: 600; margin: 2px 0 12px;
-  padding: 9px 12px; border-radius: 10px; background: var(--teal-soft); }
-.crumb .faint { color: var(--ink-3); font-weight: 500; }
 .toc { list-style: none; counter-reset: part; margin: 6px 0 0; padding: 0; }
 .toc li { counter-increment: part; display: grid; grid-template-columns: 30px 1fr; border-bottom: 1px solid var(--rule-2); }
 .toc li::before { content: counter(part); font-family: var(--serif); font-size: 1.05rem; color: var(--ink-3); padding-top: 13px; }
@@ -412,22 +377,10 @@ body.signed-out .tabbar, body.signed-out .top { display: none; }
 .toc .t { font-weight: 600; font-size: 0.98rem; }
 .toc .m { font-size: 0.82rem; color: var(--ink-3); margin-top: 3px; display: flex; gap: 6px; flex-wrap: wrap; }
 .toc .m .on { color: var(--gold); font-weight: 650; }
-.part { border-top: 1px solid var(--rule-2); padding: 22px 0 6px; }
-.part:first-of-type { border-top: 0; }
-.part .eyebrow { color: var(--teal); }
-.part .eyebrow .faint { color: var(--ink-3); margin-right: 4px; }
-.part-t { margin: 4px 0 2px; font-family: var(--serif); font-size: 1.3rem; }
-.part-t a { color: var(--ink); }
-.part .passage { font-family: var(--serif); color: var(--gold); font-weight: 600; margin-bottom: 8px; }
 svg.i.xs { width: 13px; height: 13px; }
 .item .from { font-size: 0.78rem; color: var(--ink-3); margin-top: 3px; display: flex; gap: 5px; align-items: center; min-width: 0; }
 .item .from svg { flex: none; }
 .toc .s { font-family: var(--serif); font-size: 0.88rem; color: var(--ink-3); margin-top: 3px; line-height: 1.4; }
-h2.part-t { text-transform: none; letter-spacing: 0; color: var(--ink); font-weight: 650; font-size: 1.3rem; line-height: 1.25; }
-.ptext { margin: 6px 0 14px; }
-.ptext summary { cursor: pointer; list-style: none; display: inline-flex; gap: 6px; align-items: center; font-size: 0.86rem; font-weight: 600; color: var(--teal); padding: 4px 0; }
-.ptext summary::-webkit-details-marker { display: none; }
-.ptext[open] summary { margin-bottom: 6px; }
 
 /* ---- Reading: note marks by the verse number, studies on the chapter, first-run tip ---- */
 .bvn.has { color: var(--gold); }
@@ -669,3 +622,32 @@ body.both.three .pane-tabs { display: none; }
   body.three main.wrap.read { padding-left: 16px; padding-right: 16px; }
   body.three .dk-head .dk-status { display: none; }
 }
+
+/* Quick notes on a chapter: one compact card, a row per note */
+.ch-notes { border-radius: 12px; background: var(--surface); border: 1px solid var(--rule-2); font-family: var(--sans); overflow: hidden; }
+.ch-notes .cn-h { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding: 9px 14px 4px; }
+.ch-studies .ch-notes a { display: flex; align-items: baseline; gap: 10px; padding: 7px 14px; border: 0; border-radius: 0; background: none; }
+.ch-studies .ch-notes a + a { border-top: 1px solid var(--rule); }
+.ch-studies .ch-notes a:last-child { padding-bottom: 10px; }
+.ch-studies .ch-notes a.cur { background: var(--gold-soft); }
+.cn-at { flex: none; min-width: 34px; font-size: 0.8rem; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
+.cn-t { flex: 1; min-width: 0; font-size: 0.88rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cn-t b { font-weight: 650; }
+.ch-studies .ch-notes a > span { display: block; flex-direction: initial; }
+.ch-studies .ch-notes a > .cn-at { flex: none; }
+.ch-studies .ch-notes a > .cn-t { flex: 1; display: -webkit-box; }
+.cn-t .plain { color: var(--ink-2); }
+.cn-more { display: block; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--rule); background: none; padding: 8px 14px 10px; font: 650 0.82rem var(--sans); color: var(--teal); }
+.ch-studies .ch-notes a[hidden] { display: none; }
+.hg-s .s.note-s { -webkit-line-clamp: 4; color: var(--ink); }
+.pk-go { display: flex; align-items: center; gap: 10px; width: 100%; margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--gold-line);
+  background: var(--gold-soft); color: var(--ink); font: 0.9rem var(--sans); text-align: left; }
+.pk-go span { flex: 1; min-width: 0; }
+.pk-go b { font-weight: 650; }
+.pk-go kbd { flex: none; }
+/* The pill for an open study stays small and leaves room under the page so it never hides the last lines. */
+.desk-pill { max-width: min(220px, 60vw); padding: 7px 12px 7px 10px; font-size: 0.82rem; box-shadow: 0 4px 14px rgba(40, 30, 10, 0.16); }
+body.pill-on main.wrap { padding-bottom: calc(var(--tab-h) + 90px + env(safe-area-inset-bottom)); }
+input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 0.65; }
+.ed-meta input::placeholder { font-style: italic; opacity: 0.55; }
+.panel > .uline { gap: 15px; } .panel > .uline button { font-size: 0.86rem; }

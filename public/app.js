@@ -17,7 +17,6 @@
   const qs = (o) => Object.entries(o).filter(([, v]) => v !== "" && v != null).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
   const date = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   const gateway = (label) => "https://www.biblegateway.com/passage/?search=" + encodeURIComponent(label) + "&version=NASB1995";
-  const refLabel = (r) => Refs.format({ book: r.book, ch: r.ch, vs: r.vs, ve: r.ve });
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
   const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch (e) { return d; } };
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* no storage */ } };
@@ -167,7 +166,7 @@
   // ---------- documents ----------
   // A study is one document. "## " headings start its sections; each is filed under the verses it names.
   const docHref = (id, anchor) => `#/doc/${id}${anchor && anchor !== "top" ? "?at=" + encodeURIComponent(anchor) : ""}`;
-  const docName = (d) => d.title || d.passage || "Untitled";
+  const docName = (d) => d.title || d.passage || (d.preview ? d.preview.split(/\s+/).slice(0, 6).join(" ") + (d.preview.split(/\s+/).length > 6 ? "..." : "") : "Untitled");
   // The study read like the printed sheet. Each section heading gets a button that opens its verses beside it.
   function renderDoc(d) {
     const ctx = Doc.context(d.passage);
@@ -209,18 +208,11 @@
         ${secs.length ? secs.map((h) => `<a class="hg-s" href="${docHref(h.doc, h.anchor)}" data-doc="${h.doc}" data-anchor="${esc(h.anchor)}">
             <div class="t">${esc(h.heading)}</div>${h.at ? `<div class="m"><span class="on">${esc(h.at)}</span>${h.main ? "" : '<span class="faint">mentioned</span>'}</div>` : ""}
             ${h.preview ? `<div class="s">${markWords(esc(h.preview), q)}</div>` : ""}</a>`).join("")
-          : `<div class="hg-s quiet">${top && top.at ? `Covers ${esc(top.at)}` : ""}${top && top.preview && q ? `<div class="s">${markWords(esc(top.preview), q)}</div>` : ""}</div>`}</div>`;
+          : d.kind === "note" && top
+            ? `<a class="hg-s" href="${docHref(d.doc)}" data-doc="${d.doc}" data-anchor="top">${top.at ? `<div class="m"><span class="on">${esc(top.at)}</span></div>` : ""}${top.preview ? `<div class="s note-s">${markWords(esc(top.preview), q)}</div>` : ""}</a>`
+            : `<div class="hg-s quiet">${top && top.at ? `Covers ${esc(top.at)}` : ""}${top && top.preview && q ? `<div class="s">${markWords(esc(top.preview), q)}</div>` : ""}</div>`}</div>`;
     }).join("")}</div>`;
   }
-  // One section of a study (a search or verse hit), opened at that section.
-  function hitItem(h, q, o = {}) {
-    const top = !h.heading;
-    return `<a class="item" href="${docHref(h.doc, h.anchor)}" data-doc="${h.doc}" data-anchor="${esc(h.anchor)}">
-      <div class="t">${esc(top ? docName(h) : h.heading)}</div>
-      <div class="m">${dots([h.at && !o.noAt ? `<span class="on">${esc(h.at)}</span>` : "", top ? (h.kind === "note" ? "Note" : "Study") : `<span class="k">${esc(docName(h))}</span>`])}</div>
-      ${h.preview ? `<div class="s">${markWords(esc(h.preview), q)}</div>` : ""}</a>`;
-  }
-
   async function meta() {
     if (!META) META = await api("/meta", { any: true });
     return META;
@@ -252,7 +244,7 @@
     const q = (params.get("q") || "").trim();
     chrome("search", { mid: q ? "Search" : '<span style="font-family:var(--serif);font-size:1.15rem">Darash</span>', right: newBtn() });
     $app.innerHTML = `
-      <form class="searchbar" id="sf">${icon("search", "sm")}<input type="search" id="q" placeholder="Verse or topic: Rom 8:28, assurance" value="${esc(q)}" autocomplete="off" enterkeyhint="search"><kbd class="hint-k">/</kbd></form>
+      <form class="searchbar" id="sf">${icon("search", "sm")}<input type="search" id="q" placeholder="Search a verse or topic" value="${esc(q)}" autocomplete="off" enterkeyhint="search"><kbd class="hint-k">/</kbd></form>
       <div id="results"><p class="muted small">Loading...</p></div>`;
     document.getElementById("sf").onsubmit = (e) => {
       e.preventDefault();
@@ -287,7 +279,7 @@
       $r.innerHTML = `<div class="group-h" style="margin-top:6px"><b>${esc(data.label)}</b>
           <span class="row">${r.ch ? `<a class="btn" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">Read</a>` : `<a class="btn" href="#/book/${r.book}">Chapters</a>`}<button class="btn" data-new>${icon("plus")}Study</button></span></div>`
         + (data.text ? `<div class="passage-text">${esc(data.text)} <span class="faint tiny">${esc(data.translation)}</span></div>` : "")
-        + (data.sections.length ? `<h2>In your studies</h2>${hitGroups(data.sections)}` : `<div class="empty">Nothing in your studies on ${esc(data.label)} yet.</div>`)
+        + (data.sections.length ? `<h2>In your notebook</h2>${hitGroups(data.sections)}` : `<div class="empty">Nothing in your notebook on ${esc(data.label)} yet.</div>`)
         + fgList(data.fieldGuide, "From your Field Guide");
       $r.querySelector("[data-new]").onclick = () => newStudy(data.label);
       return;
@@ -300,7 +292,7 @@
         <div class="t">${esc(ref)}</div><div class="m"><span class="k">${esc(c.short || c.title)}</span></div><div class="s">${snip}</div></a>`;
     }).join("");
     $r.innerHTML = `<h1 style="margin-top:4px">${esc(q)}</h1><p class="muted small">${[plural(data.hits.length, "section"), data.fieldGuide.length ? plural(data.fieldGuide.length, "Field Guide page") : "", cN ? plural(cN, "commentary entry", "commentary entries") : ""].filter(Boolean).join(", ")}</p>`
-      + (data.hits.length ? `<h2>In your studies</h2>${hitGroups(data.hits, q)}` : "")
+      + (data.hits.length ? `<h2>In your notebook</h2>${hitGroups(data.hits, q)}` : "")
       + (kv.length ? `<h2>Key verses</h2><div class="list">${kv.map((k) => `<a class="item" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><div class="t" style="color:var(--gold)">${esc(k.label)}</div>${k.text ? `<div class="s" style="-webkit-line-clamp:3">${esc(k.text)}</div>` : ""}</a>`).join("")}</div>` : "")
       + fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2>In your commentaries</h2><div class="list">${comHits}</div>` : "")
       + (!data.hits.length && !data.fieldGuide.length && !comHits ? `<div class="empty">Nothing found.</div>` : "");
@@ -327,7 +319,7 @@
       body = notes.length ? `<div class="list">${notes.map((d) => docItem(d)).join("")}</div>` : `<div class="empty">No single notes. Tap a verse number while reading to jot one.</div>`;
     } else if (by === "bible") {
       const has = Refs.BOOKS.map((b, i) => [i + 1, b[0], m.counts[i + 1] || 0]).filter((x) => x[2]);
-      body = has.length ? `<div class="list">${has.map(([b, name, n]) => `<a class="item row-item" href="#/notes/book/${b}"><div class="t" style="flex:1">${esc(name)}</div><span class="count">${plural(n, "study", "studies")}</span>${icon("right", "sm")}</a>`).join("")}</div>`
+      body = has.length ? `<div class="list">${has.map(([b, name, n]) => `<a class="item row-item" href="#/notes/book/${b}"><div class="t" style="flex:1">${esc(name)}</div><span class="count">${n}</span>${icon("right", "sm")}</a>`).join("")}</div>`
         : `<div class="empty">Nothing filed under a book yet.</div>`;
     } else {
       body = m.topics.length ? `<div class="chips">${m.topics.map((t) => `<a class="chip" href="#/notes?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : `<div class="empty">No topics yet. Add some in a study's details.</div>`;
@@ -393,6 +385,7 @@
     $desk.hidden = !showDoc;
     $cp.hidden = !showCom;
     $pill.hidden = !(any && !shown);
+    document.body.classList.toggle("pill-on", !$pill.hidden);
     if (showDoc) growTitles();
     if (any) $pill.innerHTML = DK.front === "com" ? `${icon("layers", "sm")}<span>Commentary</span>` : `${icon("note", "sm")}<span>${esc(docName(DK.doc))}</span>`;
   }
@@ -489,7 +482,7 @@
       <div class="ed-meta">
         <label><span>Passage</span><input type="text" id="edpassage" value="${esc(d.passage)}" placeholder="Matthew 6" autocomplete="off"></label>
         <label><span>Category</span><select id="edsource">${src.map((s) => `<option ${s === d.source ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></label>
-        <label class="wide"><span>Topics</span><input type="text" id="edtags" value="${esc(d.tags.join(", "))}" placeholder="prayer, fasting" autocomplete="off"></label>
+        <label class="wide"><span>Topics</span><input type="text" id="edtags" value="${esc(d.tags.join(", "))}" placeholder="e.g. prayer, fasting" autocomplete="off"></label>
       </div>
       <div class="doc-ed note-body" id="doced" role="textbox" aria-multiline="true" aria-label="Study text"></div>
       <p class="ed-help">Type <b>##</b> and a space for a section, <b>###</b> for a sub-heading, <b>&gt;</b> for a verse box, <b>-</b> for a bullet. Start a paragraph with <b>Application:</b> for a teal box. Name verses in a section heading ("Verses 2-4: Giving", "John 11:25") and the section appears when you read them.</p>`;
@@ -799,7 +792,7 @@
   }
   async function openPicker(curBook, curCh, focus) {
     await meta().catch(() => {});
-    const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Rom 8, Jn 3:16, or a topic" autocomplete="off" enterkeyhint="go"></form><div id="pk"></div></div>`);
+    const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Rom 8, Jn 3:16, or a topic" autocomplete="off" enterkeyhint="go"></form><div id="pkhint"></div><div id="pk"></div></div>`);
     const $pk = $p.querySelector("#pk");
     const showBooks = () => {
       $pk.innerHTML = bookListHtml(curBook);
@@ -809,7 +802,7 @@
     };
     const showBook = async (b) => {
       $pk.innerHTML = `<div class="open-ch"><div class="t"><span>${esc(Refs.name(b))}</span><button class="btn ghost" id="allb">All books</button></div>${await chapterGridHtml(b, b === curBook ? curCh : 0)}</div>
-        <p class="small"><a href="#/notes/book/${b}">Notes in ${esc(Refs.name(b))}</a></p>`;
+        <p class="small"><a href="#/notes/book/${b}">Studies and notes in ${esc(Refs.name(b))}</a></p>`;
       $pk.querySelector("#allb").onclick = showBooks;
     };
     $p.querySelector("#goto").onsubmit = (e) => {
@@ -819,6 +812,14 @@
       if (r && r.book && r.ch) location.hash = `#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}`;
       else if (r && r.book) showBook(r.book);
       else if (v) location.hash = "#/search?" + qs({ q: v });
+    };
+    // Say what Enter will do: open a passage, or search for the words.
+    const $hint = $p.querySelector("#pkhint"), $in = $p.querySelector("#gotoq");
+    $in.oninput = () => {
+      const v = $in.value.trim(), r = v && (Refs.extract(v)[0] || Refs.parse(v));
+      $hint.innerHTML = !v ? "" : r && r.book
+        ? `<button class="pk-go" type="submit" form="goto">${icon("book", "sm")}<span>Open <b>${esc(r.ch ? Refs.format(r) : Refs.name(r.book))}</b></span><kbd>Enter</kbd></button>`
+        : `<button class="pk-go" type="submit" form="goto">${icon("search", "sm")}<span>Search your notebook and the Field Guide for <b>${esc(v)}</b></span><kbd>Enter</kbd></button>`;
     };
     if (curBook) showBook(curBook); else showBooks();
     if (focus || wide()) setTimeout(() => $p.querySelector("#gotoq").focus(), 40);
@@ -832,7 +833,7 @@
   async function viewBook(book) {
     chrome("read", { left: backBtn("#/books"), mid: esc(Refs.name(book)) });
     $app.innerHTML = `<h1>${esc(Refs.name(book))}</h1>${await chapterGridHtml(book, 0)}
-      <p class="small"><a href="#/notes/book/${book}">Your notes in ${esc(Refs.name(book))}</a></p>`;
+      <p class="small"><a href="#/notes/book/${book}">Your studies and notes in ${esc(Refs.name(book))}</a></p>`;
   }
 
   // ---------- settings ----------
@@ -844,7 +845,7 @@
         <div class="set-row"><span>Text size</span><div class="sizes"><button data-sz="-1" style="font-size:0.9rem">A</button><button data-sz="1" style="font-size:1.25rem">A</button></div></div>
         <div class="set-row"><span>Theme</span><div class="themes">${[["auto", "linear-gradient(135deg,#fbf8f2 50%,#121417 50%)"], ["paper", "#fbf8f2"], ["sepia", "#f3ead7"], ["night", "#121417"]].map(([t, bg]) => `<button data-th="${t}" class="${SET.theme === t ? "on" : ""}" style="background:${bg}" aria-label="${t}" title="${t === "auto" ? "Match the phone" : t}"></button>`).join("")}</div></div>
         <div class="set-row"><span>Show study sections under verses</span><input type="checkbox" id="inl" ${SET.inline ? "checked" : ""} style="width:22px;height:22px"></div>
-        <p class="faint small">A small gold mark by a verse number means a section of one of your studies starts there. Tap a word for its Greek or Hebrew; tap a verse number for your studies and commentary.</p>
+        <p class="faint small">A small gold mark by a verse number means a section of one of your studies starts there. Tap a word for its Greek or Hebrew; tap a verse number for your notebook and commentary.</p>
         <p><button class="linkish small" id="keys">Keyboard shortcuts</button></p></div>`, { short: true });
       $p.querySelector("#keys").onclick = openKeys;
       $p.querySelectorAll("[data-sz]").forEach((b) => (b.onclick = () => {
@@ -869,9 +870,14 @@
     const D = rd.docs || { docs: [], starts: {} }, fgC = rd.fgCounts || {};
     const inline = SET.inline;
     // Studies with sections on this chapter come first.
+    // Studies get a card each; quick notes share one compact card, in verse order.
     const covering = D.docs.filter((d) => d.main);
-    let html = covering.length ? `<div class="ch-studies">${covering.map((d) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${DK.id === d.id && DK.doc ? "cur" : ""}">${icon("note", "sm")}<span><b>${esc(d.title || "Untitled")}</b><span class="faint">${catBadge(d.source)}${d.sections ? plural(d.sections, "section") + " on this chapter" : "Covers this chapter"}</span></span>${icon("right", "sm")}</a>`).join("")}</div>` : "";
-    if (!load("bn-tip2", false)) html += `<div class="tip" id="tip"><span>Tap a word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your studies, commentary and cross-references. A gold mark means one of your study sections starts there.</span><button class="linkish" id="tipx">Got it</button></div>`;
+    const studies = covering.filter((d) => d.kind !== "note"), notes = covering.filter((d) => d.kind === "note")
+      .sort((a, b) => (+(a.at.split(":")[1] || "0").split("-")[0]) - (+(b.at.split(":")[1] || "0").split("-")[0]));
+    const cur = (d) => (DK.id === d.id && DK.doc ? "cur" : "");
+    let html = covering.length ? `<div class="ch-studies">${studies.map((d) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${cur(d)}">${icon("note", "sm")}<span><b>${esc(docName(d))}</b><span class="faint">${catBadge(d.source)}${d.sections ? plural(d.sections, "section") + " here" : "Covers this chapter"}</span></span>${icon("right", "sm")}</a>`).join("")}
+      ${notes.length ? `<div class="ch-notes"><div class="cn-h">${plural(notes.length, "note")}</div>${notes.map((d, i) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${cur(d)}"${i >= 4 ? " hidden" : ""}><span class="cn-at">${esc(d.at ? d.at.split(":")[1] : "All")}</span><span class="cn-t">${d.title ? `<b>${esc(d.title)}</b> <span class="faint">${esc(d.preview || "")}</span>` : `<span class="plain">${esc(d.preview || "")}</span>`}</span></a>`).join("")}${notes.length > 4 ? `<button class="cn-more" data-cnmore>Show all ${notes.length}</button>` : ""}</div>` : ""}</div>` : "";
+    if (!load("bn-tip2", false)) html += `<div class="tip" id="tip"><span>Tap a word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your notebook, commentary and cross-references. A gold mark means a study section or note starts there.</span><button class="linkish" id="tipx">Got it</button></div>`;
     if (!rd.items.length) return html + `<div class="empty">English text isn't available for this chapter.</div>`;
     let para = [], pending = [];
     const flush = () => {
@@ -902,6 +908,8 @@
     if (!sc) return;
     sc.onclick = (e) => {
       if (String(window.getSelection ? getSelection() : "").trim().length > 1) return; // selecting text, not tapping
+      const more = e.target.closest("[data-cnmore]");
+      if (more) { more.parentNode.querySelectorAll("a[hidden]").forEach((a) => (a.hidden = false)); more.remove(); return; }
       const mk = e.target.closest("[data-doc]");
       if (mk) { e.preventDefault(); return openStudyAt(+mk.dataset.doc, mk.dataset.anchor); }
       const bv = e.target.closest(".bv");
@@ -964,7 +972,8 @@
     const next = ch < chapters ? [book, ch + 1] : book < 66 ? [book + 1, 1] : null;
     const href = (p) => `#/read/${p[0]}/${p[1]}${mode !== "read" ? "?tab=" + mode : ""}`;
     const nNotes = rd.docs.docs.filter((x) => x.main).length, nFg = rd.fieldGuide.length;
-    const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Studies", nNotes + nFg]];
+    const nNote = rd.docs.docs.filter((x) => x.main && x.kind === "note").length, nStudy = nNotes - nNote;
+    const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Notebook", nNotes + nFg]];
     let body = "";
     if (mode === "read") body = scriptureHtml(rd, focus) + `<p class="attr">Text: ${esc(rd.translation.name)} (public domain), shown until NASB 1995 permission comes through. <a href="${gateway(label)}" target="_blank" rel="noopener">Read ${esc(label)} in the NASB 1995</a>. Word links from the BSB translation tables (public domain).</p>`;
     else if (mode === "commentary") {
@@ -979,7 +988,7 @@
       }
     } else if (mode === "notes") {
       const hits = (d.sections || []).sort((a, b) => (a.vs || 0) - (b.vs || 0) || b.main - a.main);
-      body = (hits.length ? hitGroups(hits) : `<div class="empty">Nothing in your studies on ${esc(label)} yet.</div>`)
+      body = (hits.length ? hitGroups(hits) : `<div class="empty">Nothing in your notebook on ${esc(label)} yet.</div>`)
         + `<p><button class="btn" id="newhere">${icon("plus")}New study on ${esc(label)}</button></p>` + fgList(rd.fieldGuide);
     } else {
       const rtl = lang && lang.lang === "hebrew";
@@ -990,7 +999,7 @@
     }
     $app.innerHTML = `
       <div class="ch-head"><div class="bk">${esc(name)}</div><div class="cn">${ch}</div>
-        <div class="ch-meta">${nNotes ? `<span><b>${nNotes}</b> ${nNotes === 1 ? "study" : "studies"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a></div></div>
+        <div class="ch-meta">${nStudy ? `<span><b>${nStudy}</b> ${nStudy === 1 ? "study" : "studies"}</span>` : ""}${nNote ? `<span><b>${nNote}</b> ${nNote === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a></div></div>
       <div class="uline" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
       ${body}
       <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
@@ -1104,7 +1113,7 @@
     if (bv) bv.classList.add("sel");
     const nNotes = RD && RD.book === book && RD.ch === ch ? (RD.docs.starts[v] || []).length : 0;
     tab = tab || "notes";
-    const T = [["notes", "Studies", nNotes || ""], ["commentary", "Commentary"], ["compare", "Compare"], ["xref", "Cross-refs"], ["orig", isHeb(book) ? "Hebrew" : "Greek"]];
+    const T = [["notes", "Notebook", nNotes || ""], ["commentary", "Commentary"], ["compare", "Compare"], ["xref", "Cross-refs"], ["orig", isHeb(book) ? "Hebrew" : "Greek"]];
     const $p = openPanel(panelHead(esc(label), `<a class="icon-btn" title="NASB 1995 on Bible Gateway" target="_blank" rel="noopener" href="${gateway(label)}">${icon("ext")}</a>`)
       + `<div class="uline" id="vtabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div><div class="pb" id="vbody"></div>`,
       { onClose: () => document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")) });
@@ -1129,9 +1138,12 @@
     const TABS = {
       notes: async () => {
         const d = await api(`/verse/${book}/${ch}/${v}`, { any: true }).catch(() => ({ sections: [], fieldGuide: [] }));
+        // The tab counts the studies and notes on this verse (not just the sections starting here).
+        const nOn = new Set(d.sections.filter((h) => h.main).map((h) => h.doc)).size, tb = $p.querySelector('#vtabs [data-t="notes"]');
+        if (tb) tb.innerHTML = `Notebook${nOn ? `<span class="n">${nOn}</span>` : ""}`;
         const ins = DK.doc ? `<div class="to-desk"><div class="faint tiny">Into ${deskTarget()}</div><div class="row">
             <button class="btn primary" data-ins="quote">${icon("plus")}Quote the verse</button><button class="btn" data-ins="ref">Insert ${esc(label)}</button></div></div>` : "";
-        return ins + (d.sections.length ? `<h2>In your studies</h2>${hitGroups(d.sections)}` : "")
+        return ins + (d.sections.length ? `<h2>In your notebook</h2>${hitGroups(d.sections)}` : "")
           + `<h2>Quick note</h2><form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
             <div class="row"><button class="btn ${DK.doc ? "" : "primary"}" id="quicksave">Save note</button><button class="btn" type="button" id="newst">${icon("plus")}New study on ${esc(label)}</button></div></form>`
           + fgList(d.fieldGuide, "In your Field Guide");
@@ -1275,7 +1287,7 @@
   }
 
   async function viewLibrary() {
-    chrome("search", { left: backBtn("#/"), mid: "Commentaries" });
+    chrome("read", { left: backBtn("#/books"), mid: "Commentaries" });
     const d = await api("/library");
     const have = Object.fromEntries(d.commentaries.map((c) => [c.slug, c]));
     const job = d.job;
