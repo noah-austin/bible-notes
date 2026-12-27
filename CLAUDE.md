@@ -13,6 +13,10 @@
   mentions. Recomputed on every save (`Doc.file`). When making a new sheet for him, also import it as one doc:
   POST /api/docs (or /api/docs/bulk {docs: [...]}) with kind "study". Transcribed handwritten notes: one doc of
   kind "note" per passage, keeping his wording.
+- Categories (`docs.source`, `CATEGORIES` in docs.js, shown as a label on every listing): Precept Lesson Answers
+  (answers to a Precept workbook lesson; title "Lesson 5: Matthew 8-10"), Section Study (his own study of a
+  passage; title the passage, "Matthew 8-10"), Topical Study, Sermon Notes, Life Group, Ready Men, Personal (quick
+  notes), Other. Kind "note" = a quick jot on a verse; kind "study" = a full printable document.
 - The old `notes`, `note_refs` and `study_info` tables are left untouched as the backup of the previous version
   (branch `v1-backup`); the first boot of the new version converted them into docs. New work goes in `docs` only.
 - The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 900px;

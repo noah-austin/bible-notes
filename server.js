@@ -93,7 +93,7 @@ const opts = (q) => ({ source: q.source || "", tag: q.tag || "", study: q.study 
 
 app.get("/api/meta", wrap(async (req, res) => {
   const tags = await docs.tags();
-  res.json({ sources: db.SOURCES, books: Refs.BOOKS, tags, counts: await docs.counts(), topics: tags.filter((t) => !db.STRUCTURAL.test(t.tag)) });
+  res.json({ sources: docs.CATEGORIES, books: Refs.BOOKS, tags, counts: await docs.counts(), topics: tags.filter((t) => !db.STRUCTURAL.test(t.tag)) });
 }));
 app.get("/api/notes", wrap(async (req, res) => {
   if (req.query.q && String(req.query.q).trim()) {

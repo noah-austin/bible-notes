@@ -3,7 +3,11 @@
 // previous version of the app still works if we switch back.
 const Refs = require("./public/refs.js");
 const Doc = require("./public/doc.js");
-const { pool, tx, SOURCES } = require("./db");
+const { pool, tx } = require("./db");
+
+// What kind of study a document is. Shown as a label everywhere it is listed, in this order.
+const CATEGORIES = ["Precept Lesson Answers", "Section Study", "Topical Study", "Sermon Notes", "Life Group", "Ready Men", "Personal", "Other"];
+const SOURCES = CATEGORIES;
 
 const KINDS = ["study", "note"];
 
@@ -40,6 +44,14 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS doc_refs_idx ON doc_refs (book, chapter);
     CREATE INDEX IF NOT EXISTS doc_refs_doc_idx ON doc_refs (doc_id);
   `);
+  // Categories of the first version: Saturday Precept split into lesson answers and section studies.
+  await pool.query(`UPDATE docs SET source = CASE
+      WHEN source = 'Saturday Precept' AND title ~* 'lesson [0-9]+' THEN 'Precept Lesson Answers'
+      WHEN source = 'Saturday Precept' THEN 'Section Study'
+      WHEN source = 'Sermon' THEN 'Sermon Notes' WHEN source = 'Life group' THEN 'Life Group'
+      WHEN source = 'Personal study' THEN 'Personal' ELSE source END
+    WHERE source IN ('Saturday Precept', 'Sermon', 'Life group', 'Personal study')`);
+  await pool.query("ALTER TABLE docs ALTER COLUMN source SET DEFAULT 'Personal'");
   const { rows: [d] } = await pool.query("SELECT count(*)::int AS n FROM docs");
   const { rows: [n] } = await pool.query("SELECT count(*)::int AS n FROM notes");
   if (!d.n && n.n) await fromNotes();
@@ -86,7 +98,7 @@ function clean(input, old = {}) {
     title: String(pick("title", "")).trim().slice(0, 300),
     subtitle: String(pick("subtitle", "")).trim().slice(0, 500),
     passage: String(pick("passage", "")).trim().slice(0, 300),
-    source: SOURCES.includes(pick("source", "")) ? pick("source") : old.source || "Personal study",
+    source: SOURCES.includes(pick("source", "")) ? pick("source") : old.source || (pick("kind", "") === "note" ? "Personal" : "Section Study"),
     tags: (Array.isArray(tags) ? tags : String(tags).split(",")).map((t) => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 30),
     body: String(pick("body", "")).slice(0, 400000),
   };
@@ -218,13 +230,13 @@ async function byText(q) {
 // What the reader needs for a chapter: per verse, the sections filed there (main) and mentions.
 async function chapter(book, ch) {
   const { rows } = await pool.query(
-    `SELECT r.doc_id, r.sec, r.anchor, r.heading, r.chapter, r.ch2, r.vs, r.ve, r.main, d.title, d.kind
+    `SELECT r.doc_id, r.sec, r.anchor, r.heading, r.chapter, r.ch2, r.vs, r.ve, r.main, d.title, d.kind, d.source
      FROM doc_refs r JOIN docs d ON d.id = r.doc_id
      WHERE r.book = $1 AND r.chapter <= $2 AND coalesce(r.ch2, r.chapter) >= $2`, [book, ch]);
   const docs = new Map();
   const starts = {}; // verse -> sections whose passage starts there
   for (const r of rows) {
-    if (!docs.has(r.doc_id)) docs.set(r.doc_id, { id: r.doc_id, title: r.title, kind: r.kind, sections: 0, main: false });
+    if (!docs.has(r.doc_id)) docs.set(r.doc_id, { id: r.doc_id, title: r.title, kind: r.kind, source: r.source, sections: 0, main: false });
     const d = docs.get(r.doc_id);
     if (r.main) { d.main = true; if (r.sec >= 0) d.sections++; }
     if (r.main && r.vs != null && r.chapter === ch && !r.ch2) {
@@ -260,4 +272,4 @@ async function reindex() {
   return rows.length;
 }
 
-module.exports = { migrate, create, update, remove, get, list, byRef, byText, chapter, tags, counts, chapterCounts, all, reindex, spanOf, fromNotes };
+module.exports = { CATEGORIES, migrate, create, update, remove, get, list, byRef, byText, chapter, tags, counts, chapterCounts, all, reindex, spanOf, fromNotes };
