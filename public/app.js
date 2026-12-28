@@ -853,6 +853,34 @@
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   });
 
+  // Three columns (Bible, commentary, study): drag either divider to share the width differently.
+  // The left one moves the edge between the Bible and the commentary; the right one, between the commentary
+  // and the study. Shares are kept as fractions of the screen beside the side bar.
+  const F3 = { c: 1 / 3, d: 1 / 3, ...load("bn-three", {}) };
+  const setF3 = () => { const r = document.documentElement.style; r.setProperty("--f3c", F3.c.toFixed(4)); r.setProperty("--f3d", F3.d.toFixed(4)); };
+  setF3();
+  for (const id of ["sp3a", "sp3b"]) {
+    const el = document.createElement("div");
+    el.className = "sp3"; el.id = id; el.title = "Drag to resize";
+    document.body.appendChild(el);
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); el.classList.add("drag");
+      const move = (ev) => {
+        const avail = window.innerWidth - 84, minP = 260 / avail, minB = 380 / avail;
+        const fromRight = (window.innerWidth - ev.clientX) / avail; // share to the right of the pointer
+        if (id === "sp3a") F3.c = Math.max(minP, Math.min(1 - minB - F3.d, fromRight - F3.d));
+        else { const tot = F3.c + F3.d; F3.d = Math.max(minP, Math.min(tot - minP, fromRight)); F3.c = tot - F3.d; }
+        setF3();
+      };
+      const up = () => {
+        el.classList.remove("drag");
+        window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+        save("bn-three", { c: +F3.c.toFixed(4), d: +F3.d.toFixed(4) });
+      };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    });
+  }
+
   // Put something from the Bible side into the study at the cursor (switching to Edit if needed).
   function toDesk(fn) {
     if (!DK.doc) return false;

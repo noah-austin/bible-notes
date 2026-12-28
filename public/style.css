@@ -633,14 +633,21 @@ body.both.three .pane-tabs { display: none; }
 .pane-tabs button.on { background: var(--paper); color: var(--ink); }
 .pane-tabs button svg { width: 16px; height: 16px; }
 @media (min-width: 760px) {
-  body.three { --w3: calc((100vw - 84px) / 3); }
-  body.three .desk { width: var(--w3); }
-  body.three .cpane { right: var(--w3); border-left: 1px solid var(--rule); }
+  /* Three columns: Bible | commentary | study. The two dividers can be dragged (--f3c, --f3d: shares of the screen). */
+  body.three { --w3c: calc((100vw - 84px) * var(--f3c, 0.3333)); --w3d: calc((100vw - 84px) * var(--f3d, 0.3333)); --w3: calc(var(--w3c) + var(--w3d)); }
+  body.three .desk { width: var(--w3d); }
+  body.three .cpane { width: var(--w3c); right: var(--w3d); border-left: 1px solid var(--rule); }
   body.three .dk-split { display: none; }
-  body.three main.wrap, body.three main.wrap.read { margin-left: 0; margin-right: calc(var(--w3) * 2); }
-  body.three .top, body.three.panel-open .top { margin-right: calc(var(--w3) * 2); }
-  body.three .panel { right: calc(var(--w3) * 2); }
-  body.three .edge-nav.n, body.three.panel-open .edge-nav.n { right: calc(var(--w3) * 2 + 8px); }
+  body.three main.wrap, body.three main.wrap.read { margin-left: 0; margin-right: var(--w3); }
+  body.three .top, body.three.panel-open .top { margin-right: var(--w3); }
+  body.three .panel { right: var(--w3); }
+  body.three .edge-nav.n, body.three.panel-open .edge-nav.n { right: calc(var(--w3) + 8px); }
+  .sp3 { display: none; position: fixed; top: 0; bottom: 0; width: 14px; margin-right: -7px; z-index: 30; cursor: col-resize; touch-action: none; }
+  .sp3::after { content: ""; position: absolute; left: 5px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: var(--rule); }
+  .sp3:hover::after, .sp3.drag::after { background: var(--gold-line); }
+  body.three .sp3 { display: block; }
+  #sp3a { right: var(--w3); }
+  #sp3b { right: var(--w3d); }
   body.three .dk-body { padding-left: 16px; padding-right: 16px; }
   body.three .scripture { font-size: calc(var(--read-size) * 0.94); }
   body.three main.wrap.read { padding-left: 16px; padding-right: 16px; }
