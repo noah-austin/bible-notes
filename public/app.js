@@ -144,7 +144,7 @@
   // Backslash escapes (\* \# \- \> \\) are literal characters; see editor.js.
   const inlineMd = (s) => {
     const lit = [];
-    const t = String(s == null ? "" : s).replace(/\\([*#>\-\\])/g, (m, c) => "\u0000" + (lit.push(c) - 1) + "\u0001");
+    const t = String(s == null ? "" : s).replace(/\\([*#>\-\\.)])/g, (m, c) => "\u0000" + (lit.push(c) - 1) + "\u0001");
     return Refs.linkify(esc(t), (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch || 1}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`)
       .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>")
       .replace(/\u0000(\d+)\u0001/g, (m, i) => esc(lit[+i]));
@@ -154,7 +154,7 @@
     let list = null, para = [], quote = null;
     const flush = () => {
       if (para.length) out.push(/^\*\*(Application|Apply|Pray)\b[^*]*\*\*/i.test(para[0]) ? `<div class="app">${para.map(inlineMd).join("<br>")}</div>` : "<p>" + para.map(inlineMd).join("<br>") + "</p>");
-      if (list) out.push("<ul>" + list.map((l) => "<li>" + inlineMd(l) + "</li>").join("") + "</ul>");
+      if (list) out.push(DocEditor.listHtml(list, inlineMd));
       if (quote) out.push("<blockquote>" + quote.map(inlineMd).join("<br>") + "</blockquote>");
       para = []; list = null; quote = null;
     };
@@ -162,7 +162,8 @@
       const t = line.trim();
       if (!t) return flush();
       let m;
-      if ((m = t.match(/^[-*]\s+(.*)/))) { if (!list) flush(); (list = list || []).push(m[1]); return; }
+      const li = DocEditor.listLine(line);
+      if (li) { if (!list) flush(); (list = list || []).push(li); return; }
       if ((m = t.match(/^>\s?(.*)/))) { if (!quote) flush(); (quote = quote || []).push(m[1]); return; }
       if (list || quote) flush();
       if ((m = t.match(/^#{1,4}\s+(.*)/))) { flush(); out.push("<h3>" + inlineMd(m[1]) + "</h3>"); return; }
@@ -462,7 +463,7 @@
     if (/^#\/doc\//.test(location.hash)) location.hash = RD ? `#/read/${RD.book}/${RD.ch}` : "#/notes";
   }
 
-  const TOOLS = [["h2", "Section", "Cmd Opt 1"], ["h3", "Sub-heading", "Cmd Opt 3"], ["p", "Text", "Cmd Opt 0"], ["list", "Bullets", "Cmd Shift 8"],
+  const TOOLS = [["h2", "Section", "Cmd Opt 1"], ["h3", "Sub-heading", "Cmd Opt 3"], ["p", "Text", "Cmd Opt 0"], ["list", "Bullets", "Cmd Shift 8"], ["olist", "Numbers", "Cmd Shift 7"],
     ["quote", "Verse box", "Cmd Shift ."], ["app", "Application", "Cmd Shift A"], ["bold", "<b>B</b>", "Cmd B"], ["italic", "<i>I</i>", "Cmd I"]];
 
   function drawDesk() {
@@ -504,7 +505,7 @@
         <label class="wide"><span>Topics</span><input type="text" id="edtags" value="${esc(d.tags.join(", "))}" placeholder="e.g. prayer, fasting" autocomplete="off"></label>
       </div>
       <div class="doc-ed note-body" id="doced" role="textbox" aria-multiline="true" aria-label="Study text"></div>
-      <p class="ed-help">Type <b>##</b> and a space for a section, <b>###</b> for a sub-heading, <b>&gt;</b> for a verse box, <b>-</b> for a bullet. Start a paragraph with <b>Application:</b> for a teal box. Name verses in a section heading ("Verses 2-4: Giving", "John 11:25") and the section appears when you read them.</p>`;
+      <p class="ed-help">Type <b>##</b> and a space for a section, <b>###</b> for a sub-heading, <b>&gt;</b> for a verse box, <b>-</b> for a bullet, <b>1.</b> for a numbered list (Tab nests an item). Start a paragraph with <b>Application:</b> for a teal box. Name verses in a section heading ("Verses 2-4: Giving", "John 11:25") and the section appears when you read them.</p>`;
   }
 
   function bindEditor() {
@@ -824,7 +825,7 @@
     ["Cmd K", "Go to a passage, or search"], ["/", "Search"], ["Left / Right", "Previous / next chapter"],
     ["Cmd E", "Switch the study between Read and Edit"], ["Cmd S", "Save now (it also saves as you type)"], ["Cmd \\", "Close or reopen the study"],
     ["N", "New study"], ["C", "Commentary beside the text (again to close)"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
-    ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8", "Bullets"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
+    ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8 / 7", "Bullets, numbered list"], ["Tab / Shift Tab", "Nest a list item, or move it back out"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
   ];
   function openKeys() {
     openPanel(panelHead("Keyboard shortcuts") + `<div class="pb"><dl class="keys">${KEYS.map(([k, t]) => `<dt>${k.split(" ").filter(Boolean).map((x) => `<kbd>${esc(x)}</kbd>`).join("")}</dt><dd>${esc(t)}</dd>`).join("")}</dl>

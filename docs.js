@@ -215,7 +215,7 @@ async function chapter(book, ch) {
 // First words of a body as plain text.
 function preview(t, n = 140) {
   const s = String(t || "").split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*(?:[-*>]|\d+\.)\s+/, ""))
-    .join(" ").replace(/(^|[^\\])(\*\*?|__?)/g, "$1").replace(/\\([*#>\-\\])/g, "$1").replace(/\s+/g, " ").trim();
+    .join(" ").replace(/(^|[^\\])(\*\*?|__?)/g, "$1").replace(/\\([*#>\-\\.)])/g, "$1").replace(/\s+/g, " ").trim();
   return s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "..." : s;
 }
 

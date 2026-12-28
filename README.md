@@ -9,7 +9,7 @@ section under those verses, so it shows up while you read them.
 ## Features
 
 - **Studies are documents.** Title, subtitle, then the sheet: `## ` sections (gold rule), `### ` sub-headings,
-  `> ` verse boxes, `- ` bullets, `**Application:**` boxes. Edit it like a word processor (toolbar, Markdown
+  `> ` verse boxes, `- ` bullets and `1. ` numbered lists (nested with Tab), `**Application:**` boxes. Edit it like a word processor (toolbar, Markdown
   shortcuts as you type, Cmd B / Cmd I); it saves as you type. Read view and print match the PDF sheets.
 - **Side by side.** On iPad and computer screens the open study sits on the right, the Bible on the left (drag the
   divider to resize). Tap a verse or word on the left to quote it, insert the reference or add the Greek/Hebrew word

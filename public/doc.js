@@ -72,7 +72,7 @@
   // Plain text for previews: no Markdown marks.
   function plain(text) {
     return String(text || "").split(/\r?\n/).filter((l) => !/^#{1,3}\s/.test(l))
-      .map((l) => l.replace(/^\s*([-*]|>|\d+\.)\s+/, "")).join(" ").replace(/(^|[^\\])\*\*?/g, "$1").replace(/\\([*#>\-\\])/g, "$1").replace(/\s+/g, " ").trim();
+      .map((l) => l.replace(/^\s*([-*]|>|\d+\.)\s+/, "")).join(" ").replace(/(^|[^\\])\*\*?/g, "$1").replace(/\\([*#>\-\\.)])/g, "$1").replace(/\s+/g, " ").trim();
   }
 
   return { slug, sections, context, file, plain, headingRefs };

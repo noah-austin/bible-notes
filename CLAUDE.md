@@ -51,4 +51,5 @@
 - Saving: every change is kept as a local draft (`bn-draft-<id>`) until the server has it; drafts are restored on
   open and pushed on start and when back online. A 409 offers "Keep mine" (save without `base`) or "Load theirs".
 - Stored Markdown uses backslash escapes for literal characters (`\*`, and `\#`, `\-`, `\>` at a line start);
-  editor.js writes them, `inline`/`inlineMd`/`Doc.plain` read them. Lists have one level (nested items are flattened).
+  editor.js writes them, `inline`/`inlineMd`/`Doc.plain` read them. Lists: `- ` bullets and `1. ` numbers, nested by
+  two spaces a level (`DocEditor.listLine`/`listHtml`, shared with the read view); Tab / Shift+Tab nest items in the editor.

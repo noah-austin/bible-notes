@@ -2,7 +2,8 @@
 //   ## Section heading      (gold rule; the verses in it file the section under those verses)
 //   ### Sub-heading
 //   > Verse box             (gold box)
-//   - Bullet
+//   - Bullet               (indent two spaces per level for nested items)
+//   1. Numbered item
 //   **Application:** ...    (teal box; also Apply: and Pray:)
 //   **bold**, *italic*
 // toHtml() turns the Markdown into editable blocks; toMarkdown() reads them back.
@@ -13,9 +14,33 @@
   // A backslash keeps a character literal: \* is an asterisk, and \# \- \> at the start of a line are plain text.
   function inline(s) {
     const lit = [];
-    const t = String(s == null ? "" : s).replace(/\\([*#>\-\\])/g, (m, c) => "\u0000" + (lit.push(c) - 1) + "\u0001");
+    const t = String(s == null ? "" : s).replace(/\\([*#>\-\\.)])/g, (m, c) => "\u0000" + (lit.push(c) - 1) + "\u0001");
     return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*(?!\s)(.+?)\*/g, "$1<i>$2</i>")
       .replace(/\u0000(\d+)\u0001/g, (m, i) => esc(lit[+i]));
+  }
+
+  // A list line: indent (two spaces a level), then "- " or "1. ". Returns { depth, ordered, n, text } or null.
+  function listLine(raw) {
+    const m = String(raw).replace(/\t/g, "  ").match(/^( *)(?:([-*])|(\d{1,3})[.)])\s+(.*)$/);
+    return m ? { depth: Math.floor(m[1].length / 2), ordered: !m[2], n: m[3] ? +m[3] : 1, text: m[4] } : null;
+  }
+  // Nested <ul>/<ol> from list lines (shared with the read view).
+  function listHtml(items, fmt) {
+    let html = "";
+    const stack = [];
+    const open = (it) => { const tag = it.ordered ? "ol" : "ul"; stack.push(tag); html += `<${tag}${it.ordered && it.n !== 1 ? ` start="${it.n}"` : ""}>`; };
+    for (const it of items) {
+      const d = Math.min(it.depth, stack.length);
+      if (!stack.length || d >= stack.length) open(it);
+      else {
+        while (stack.length > d + 1) html += "</li></" + stack.pop() + ">";
+        if (stack[stack.length - 1] !== (it.ordered ? "ol" : "ul")) { html += "</li></" + stack.pop() + ">"; open(it); }
+        else html += "</li>";
+      }
+      html += "<li>" + (fmt(it.text) || "<br>");
+    }
+    while (stack.length) html += "</li></" + stack.pop() + ">";
+    return html;
   }
 
   function toHtml(md) {
@@ -23,7 +48,7 @@
     let para = [], list = null, quote = null;
     const flush = () => {
       if (para.length) out.push(`<p${APP.test(para[0]) ? ' class="app"' : ""}>${para.map(inline).join("<br>")}</p>`);
-      if (list) out.push("<ul>" + list.map((l) => `<li>${inline(l) || "<br>"}</li>`).join("") + "</ul>");
+      if (list) out.push(listHtml(list, inline));
       if (quote) out.push(`<blockquote>${quote.map(inline).join("<br>")}</blockquote>`);
       para = []; list = null; quote = null;
     };
@@ -31,10 +56,11 @@
       const t = raw.trim();
       let m;
       if (!t) { flush(); continue; }
+      const li = listLine(raw);
+      if (li) { if (!list) flush(); (list = list || []).push(li); continue; }
       if ((m = t.match(/^##\s+(.*)$/)) && !/^###/.test(t)) { flush(); out.push(`<h2>${inline(m[1])}</h2>`); continue; }
       if ((m = t.match(/^#{1,4}\s+(.*)$/))) { flush(); out.push(`<h3>${inline(m[1])}</h3>`); continue; }
       if ((m = t.match(/^>\s?(.*)$/))) { if (!quote) flush(); (quote = quote || []).push(m[1]); continue; }
-      if ((m = t.match(/^[-*]\s+(.*)$/))) { if (!list) flush(); (list = list || []).push(m[1]); continue; }
       if (list || quote) flush();
       para.push(t);
     }
@@ -70,7 +96,7 @@
   }
   const lines = (s) => s.split("\n").map((l) => l.replace(/\s+$/, "")).filter((l, i, a) => l.trim() || (i > 0 && i < a.length - 1));
   // A paragraph line that starts like a heading, bullet or verse box is marked as plain text.
-  const guard = (l) => l.replace(/^(#{1,4}\s|[-*]\s|>)/, "\\$1");
+  const guard = (l) => l.replace(/^(#{1,4}\s|[-*]\s|>)/, "\\$1").replace(/^(\d{1,3})([.)]\s)/, "$1\\$2");
   const tidy = (s) => s.replace(/\*\*\*\*/g, "").replace(/[ \t]+/g, " ").trim();
 
   const BLOCK = /^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE)$/;
@@ -91,15 +117,20 @@
         return;
       }
       if (tag === "UL" || tag === "OL") {
-        // Nested lists are kept as items of their own (the stored format has one level).
-        const items = [];
-        const walk = (list) => [...list.children].filter((c) => c.tagName === "LI").forEach((li) => {
-          items.push(tidy(inl(li).replace(/\n/g, " ")));
-          li.querySelectorAll(":scope > ul, :scope > ol").forEach(walk);
-        });
-        walk(el);
-        items.splice(0, items.length, ...items.filter(Boolean));
-        if (items.length) blocks.push(items.map((t) => "- " + t).join("\n"));
+        // Nested lists keep their depth (two spaces a level); numbered lists keep their numbers.
+        const out = [];
+        const walk = (list, depth) => {
+          let n = list.tagName === "OL" ? +(list.getAttribute("start") || 1) : 0;
+          for (const c of list.children) {
+            if (c.tagName === "LI") {
+              const t = tidy(inl(c).replace(/\n/g, " "));
+              if (t) out.push("  ".repeat(depth) + (list.tagName === "OL" ? `${n++}. ` : "- ") + t);
+              c.querySelectorAll(":scope > ul, :scope > ol").forEach((k) => walk(k, t ? depth + 1 : depth));
+            } else if (c.tagName === "UL" || c.tagName === "OL") walk(c, depth + 1); // how browsers indent
+          }
+        };
+        walk(el, 0);
+        if (out.length) blocks.push(out.join("\n"));
         return;
       }
       // A paragraph holding blocks (browsers nest lists in paragraphs): text runs become paragraphs of their own.
@@ -170,8 +201,19 @@
       restore();
       const b = current();
       const tag = b && b.tagName;
-      if (kind === "list") { document.execCommand("insertUnorderedList"); normalize(); changed(); return; }
-      if (tag === "LI" && kind !== "list") document.execCommand("insertUnorderedList"); // leave the list first
+      if (kind === "list" || kind === "olist") {
+        const ord = kind === "olist", inList = tag === "LI" && b.parentNode.tagName === (ord ? "OL" : "UL");
+        if (tag === "LI" && !inList) {
+          // Switch this list between bullets and numbers.
+          const from = b.parentNode, to = document.createElement(ord ? "ol" : "ul");
+          const r0 = getSelection().getRangeAt(0), at = [r0.startContainer, r0.startOffset];
+          from.replaceWith(to);
+          while (from.firstChild) to.appendChild(from.firstChild);
+          if (to.contains(at[0])) caret(at[0], at[1]);
+        } else document.execCommand(ord ? "insertOrderedList" : "insertUnorderedList");
+        normalize(); changed(); return;
+      }
+      if (tag === "LI") document.execCommand(b.parentNode.tagName === "OL" ? "insertOrderedList" : "insertUnorderedList"); // leave the list first
       const now = current();
       if (kind === "app") {
         if (now && now.tagName !== "P" && now.tagName !== "DIV") document.execCommand("formatBlock", false, "p");
@@ -190,6 +232,54 @@
       else document.execCommand("formatBlock", false, want);
       const after = current();
       if (after && after.classList) after.classList.remove("app");
+      changed();
+    }
+
+    // Tab nests a list item under the one above it; Shift+Tab moves it back out.
+    function indentItem(li, out) {
+      const sel = getSelection(), r0 = sel.rangeCount ? sel.getRangeAt(0) : null;
+      const at = r0 && li.contains(r0.startContainer) ? [r0.startContainer, r0.startOffset] : [li, 0];
+      const list = li.parentNode;
+      if (!out) {
+        const prev = li.previousElementSibling;
+        if (!prev || prev.tagName !== "LI") return false;
+        let sub = [...prev.children].find((c) => c.tagName === "UL" || c.tagName === "OL");
+        if (!sub) { sub = document.createElement(list.tagName); prev.appendChild(sub); }
+        sub.appendChild(li);
+      } else {
+        const parentLi = list.parentNode;
+        if (!parentLi || parentLi.tagName !== "LI") return false;
+        // Items after this one stay under it.
+        const rest = [];
+        for (let n = li.nextElementSibling; n; n = n.nextElementSibling) rest.push(n);
+        if (rest.length) {
+          let sub = [...li.children].find((c) => c.tagName === "UL" || c.tagName === "OL");
+          if (!sub) { sub = document.createElement(list.tagName); li.appendChild(sub); }
+          rest.forEach((n) => sub.appendChild(n));
+        }
+        parentLi.after(li);
+        if (!list.children.length) list.remove();
+      }
+      caret(at[0], at[1]);
+      changed();
+      return true;
+    }
+    function caret(node, off) {
+      const r = document.createRange(); r.setStart(node, off); r.collapse(true);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r); saved = r.cloneRange();
+    }
+    // Enter on an empty list item: a nested item moves out a level; a top-level one ends the list.
+    function leaveItem(li) {
+      if (indentItem(li, true)) return;
+      const list = li.parentNode, p = document.createElement("p");
+      p.innerHTML = "<br>";
+      const rest = [];
+      for (let n = li.nextElementSibling; n; n = n.nextElementSibling) rest.push(n);
+      list.after(p);
+      if (rest.length) { const tail = document.createElement(list.tagName); rest.forEach((n) => tail.appendChild(n)); p.after(tail); }
+      li.remove();
+      if (!list.children.length) list.remove();
+      caret(p, 0);
       changed();
     }
 
@@ -231,7 +321,7 @@
         const s = getSelection(); s.removeAllRanges(); s.addRange(r); saved = r.cloneRange();
         changed(); return;
       }
-      const m = b.textContent.match(/^(#{1,3}|[-*]|>)\s/);
+      const m = b.textContent.match(/^(#{1,3}|[-*]|>|1[.)])\s/);
       if (!m) return;
       const tn = (function first(n) { if (n.nodeType === 3) return n; for (const c of n.childNodes) { const f = first(c); if (f) return f; } return null; })(b);
       if (!tn || !tn.nodeValue.startsWith(m[0].replace(/\s$/, ""))) return;
@@ -240,7 +330,7 @@
       const r = document.createRange(); r.setStart(b, 0); r.collapse(true);
       const s = getSelection(); s.removeAllRanges(); s.addRange(r);
       saved = r.cloneRange();
-      format(m[1] === "##" ? "h2" : m[1][0] === "#" ? "h3" : m[1] === ">" ? "quote" : "list");
+      format(m[1] === "##" ? "h2" : m[1][0] === "#" ? "h3" : m[1] === ">" ? "quote" : m[1][0] === "1" ? "olist" : "list");
     });
     el.addEventListener("keydown", (e) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -248,11 +338,17 @@
         e.preventDefault();
         format({ Digit0: "p", Digit1: "h2", Digit2: "h2", Digit3: "h3" }[e.code]);
       } else if (mod && e.shiftKey && e.code === "Digit8") { e.preventDefault(); format("list"); }
+      else if (mod && e.shiftKey && e.code === "Digit7") { e.preventDefault(); format("olist"); }
+      else if (e.key === "Tab" && !mod && !e.altKey) {
+        const b = current();
+        if (b && b.tagName === "LI") { e.preventDefault(); indentItem(b, e.shiftKey); }
+      }
       else if (mod && e.shiftKey && e.code === "Period") { e.preventDefault(); format("quote"); }
       else if (mod && e.shiftKey && e.code === "KeyA") { e.preventDefault(); format("app"); }
       else if (e.key === "Enter" && !e.shiftKey) {
         // Enter at the end of a heading or verse box starts a plain paragraph.
         const b = current();
+        if (b && b.tagName === "LI" && !b.textContent.trim() && !b.querySelector("ul,ol")) { e.preventDefault(); leaveItem(b); return; }
         if (b && /^(H2|H3|BLOCKQUOTE)$/.test(b.tagName)) {
           const s = getSelection(), r = s.getRangeAt(0).cloneRange();
           r.selectNodeContents(b); r.setStart(s.anchorNode, s.anchorOffset);
@@ -281,5 +377,5 @@
     };
   }
 
-  root.DocEditor = { toHtml, toMarkdown, attach, inline, esc };
+  root.DocEditor = { toHtml, toMarkdown, attach, inline, esc, listLine, listHtml };
 })(typeof window !== "undefined" ? window : globalThis);
