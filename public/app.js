@@ -925,8 +925,7 @@
 
   // ---------- books and the passage picker ----------
   function bookListHtml(cur) {
-    const counts = (META && META.counts) || {};
-    const row = (b, i) => `<div class="bk-row"><button data-book="${i + 1}" class="${i + 1 === cur ? "cur" : ""}"><span>${esc(b[0])}</span>${counts[i + 1] ? `<span class="nc">${counts[i + 1]}</span>` : ""}</button></div>`;
+    const row = (b, i) => `<div class="bk-row"><button data-book="${i + 1}" class="${i + 1 === cur ? "cur" : ""}"><span>${esc(b[0])}</span></button></div>`;
     const books = Refs.BOOKS;
     return `<div class="testament-h">Old Testament</div><div class="bk-list">${books.slice(0, 39).map(row).join("")}</div>
       <div class="testament-h" style="margin-top:20px">New Testament</div><div class="bk-list">${books.slice(39).map((b, i) => row(b, i + 39)).join("")}</div>`;
@@ -961,8 +960,8 @@
       if (scroll) box.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
     const testament = (name, from, to) => `<div class="testament-h">${name}</div>` + Refs.BOOKS.slice(from, to).map((bk, i) => {
-      const n = from + i + 1, c = (META && META.counts && META.counts[n]) || 0;
-      return `<button class="pk-bk${n === curBook ? " cur" : ""}" data-book="${n}"><span>${esc(bk[0])}</span>${c ? `<span class="nc">${c}</span>` : ""}${icon("down", "sm")}</button>`;
+      const n = from + i + 1;
+      return `<button class="pk-bk${n === curBook ? " cur" : ""}" data-book="${n}"><span>${esc(bk[0])}</span>${icon("down", "sm")}</button>`;
     }).join("");
     $pk.innerHTML = `<div class="pk-books">${testament("Old Testament", 0, 39)}${testament("New Testament", 39, 66)}</div>`;
     $pk.querySelectorAll("[data-book]").forEach((b) => (b.onclick = () => showBook(+b.dataset.book)));
