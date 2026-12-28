@@ -31,7 +31,13 @@
   the Field Guide. A slim top bar (passage picker, Aa settings), a bottom tab bar (Read, Notebook, Home, Field Guide) that becomes a left side rail on wide screens, and
   one panel (`openPanel`) that slides up on phones and docks right on wide screens. Avoid boxed, blocky layouts:
   use lists with hairline rules (`.list .item`) rather than cards. Themes: paper, sepia, night, auto.
-- Translation is NASB 1995: "Read" links open Bible Gateway in NASB1995. Full NASB text in the app waits on Lockman permission (requested Dec 2026).
+- Translation is NASB 1995, used by permission of The Lockman Foundation (granted Dec 2026, no special conditions; the
+  standard copyright notice is shown under each chapter). The text lives ONLY in the database (table `bible_text`,
+  translation "NASB1995": reading items, the NASB footnotes by verse, and word links), loaded into memory at start by
+  `english.load`. Never commit NASB text to this public repo. It was loaded from Bible Gateway, one chapter per page, with
+  PUT /api/bible/nasb/:book {chapters: {c: {items, notes, words}}}; items add ["s", text] for psalm titles. Word links for
+  the NASB are the BSB links carried over by matching words between the two translations (about 78% of content words).
+  Chapters missing from the table fall back to the BSB in english/.
 - Field Guide connection (`fieldguide.js`): Darash reads the Evangelism repo's data files from raw.githubusercontent.com
   every 30 minutes and files Answers, Convictions, gospel paths and Reasons to Believe under the verses they cite.
   It is read-only; edit content in the Evangelism repo. Set `FIELD_GUIDE_URL` on Railway to the Field Guide's live

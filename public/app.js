@@ -1120,6 +1120,7 @@
     };
     for (const it of rd.items) {
       if (it[0] === "h") { flush(); html += `<h3 class="bh">${esc(it[1])}</h3>`; continue; }
+      if (it[0] === "s") { flush(); html += `<p class="bs">${esc(it[1])}</p>`; continue; }
       if (it[0] === "p") { flush(); continue; }
       const v = it[1], st = D.starts[v] || [], f = fgC[v] || 0;
       const marks = (st.length ? `<span class="nm" data-doc="${st[0].doc}" data-anchor="${esc(st[0].anchor)}" title="${esc(st.map((x) => x.heading || x.title).join("; "))}">${icon("note", "xs")}${st.length > 1 ? st.length : ""}</span>` : "")
@@ -1208,7 +1209,10 @@
     const nNote = rd.docs.docs.filter((x) => x.main && x.kind === "note").length, nStudy = nNotes - nNote;
     const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Notebook", nNotes + nFg]];
     let body = "";
-    if (mode === "read") body = scriptureHtml(rd, focus) + `<p class="attr">Text: ${esc(rd.translation.name)} (public domain), shown until NASB 1995 permission comes through. <a href="${gateway(label)}" target="_blank" rel="noopener">Read ${esc(label)} in the NASB 1995</a>. Word links from the BSB translation tables (public domain).</p>`;
+    const isNasb = /NASB/.test(rd.translation.short);
+    if (mode === "read") body = scriptureHtml(rd, focus) + (isNasb
+      ? `<p class="attr">Scripture taken from the New American Standard Bible&reg; (NASB), Copyright &copy; 1960, 1962, 1963, 1968, 1971, 1972, 1973, 1975, 1977, 1995 by The Lockman Foundation. Used by permission. www.lockman.org. Word links matched from the BSB translation tables (public domain).</p>`
+      : `<p class="attr">Text: ${esc(rd.translation.name)} (public domain). <a href="${gateway(label)}" target="_blank" rel="noopener">Read ${esc(label)} in the NASB 1995</a>. Word links from the BSB translation tables (public domain).</p>`);
     else if (mode === "commentary") {
       const list = com.commentaries;
       if (!list.length) body = `<div class="empty">No commentary on ${esc(label)} yet. <a href="#/library">Open the library</a> to import some.</div>`;
@@ -1232,7 +1236,7 @@
     }
     $app.innerHTML = `
       <div class="ch-head"><div class="bk">${esc(name)}</div><div class="cn">${ch}</div>
-        <div class="ch-meta">${nStudy ? `<span><b>${nStudy}</b> ${nStudy === 1 ? "study" : "studies"}</span>` : ""}${nNote ? `<span><b>${nNote}</b> ${nNote === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a></div></div>
+        <div class="ch-meta">${nStudy ? `<span><b>${nStudy}</b> ${nStudy === 1 ? "study" : "studies"}</span>` : ""}${nNote ? `<span><b>${nNote}</b> ${nNote === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}${isNasb ? `<span class="tr-l">NASB 1995</span>` : `<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a>`}</div></div>
       <div class="uline" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
       ${body}
       <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
@@ -1356,7 +1360,10 @@
       const all = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
       return { tsk: all.find((c) => c.slug === "tsk"), list: all.filter((c) => c.slug !== "tsk") };
     }).catch(() => ({ tsk: null, list: [] })) : Promise.resolve({ tsk: null, list: [] });
-    const verseText = async () => { const t = await textP; return t && t.text ? `<p class="pv">${esc(t.text)}<span class="tr">${esc(t.translation || "BSB")}</span></p>` : ""; };
+    // The verse, with the translation's own footnotes on it (NASB: "Lit waters of rest", "Or ...").
+    const fns = (RD && RD.book === book && RD.ch === ch && RD.notes && RD.notes[v]) || [];
+    const verseText = async () => { const t = await textP; return (t && t.text ? `<p class="pv">${esc(t.text)}<span class="tr">${esc(t.translation || "BSB")}</span></p>` : "")
+      + (fns.length ? `<ul class="vfn">${fns.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""); };
     let cur = tab;
     const show = async (t, opts = {}) => {
       cur = t;

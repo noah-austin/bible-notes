@@ -111,16 +111,29 @@ app.get("/api/read/:book/:ch", wrap(async (req, res) => {
   const b = +req.params.book, c = +req.params.ch;
   if (!(b >= 1 && b <= 66) || !(c >= 1 && c <= Refs.chapters(b))) return res.status(404).json({ error: "No such chapter." });
   res.json({
-    book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: { name: english.NAME, short: english.SHORT },
-    items: english.chapter(b, c) || [], words: align.chapter(b, c),
+    book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: (({ name, short }) => ({ name, short }))(english.which(b, c)),
+    items: english.chapter(b, c) || [], notes: english.notes(b, c), words: align.chapter(b, c),
     docs: await docs.chapter(b, c),
     fieldGuide: fg.forPassage(b, c, null, null), fgCounts: fg.verseCounts(b, c),
   });
 }));
 app.get("/api/text/:book/:ch", (req, res) => {
   const b = +req.params.book, c = +req.params.ch, vs = +req.query.v || 0, ve = +req.query.ve || 0;
-  res.json({ translation: english.SHORT, text: vs ? english.verses(b, c, vs, ve) : "" });
+  res.json({ translation: english.which(b, c).short, text: vs ? english.verses(b, c, vs, ve) : "" });
 });
+// Load a licensed translation, one book at a time: { chapters: { chapter: { items, notes, words } } }.
+// The text goes only into the database; reading it needs a signed-in session or the API token.
+app.put("/api/bible/nasb/:book", wrap(async (req, res) => {
+  const b = +req.params.book, ch = (req.body && req.body.chapters) || {};
+  if (!(b >= 1 && b <= 66) || !Object.keys(ch).length) return res.status(400).json({ error: "Bad request." });
+  for (const [c, x] of Object.entries(ch)) {
+    if (!(+c >= 1 && +c <= Refs.chapters(b)) || !Array.isArray(x.items)) return res.status(400).json({ error: "Bad chapter " + c });
+  }
+  const n = await db.saveBibleBook(english.NASB.key, b, ch);
+  const total = await english.load(db);
+  res.json({ saved: n, chapters: total });
+}));
+app.get("/api/bible", (req, res) => res.json({ main: english.main().short, nasbChapters: english.count() }));
 // ---- Documents: each study is one document; its sections are filed under their verses ----
 const docLite = (d) => ({ id: d.id, kind: d.kind, title: d.title, subtitle: d.subtitle, passage: d.passage, source: d.source, tags: d.tags,
   updated_at: d.updated_at, created_at: d.created_at, sections: d.sections, preview: snip(d.head, 200) });
@@ -144,7 +157,7 @@ app.delete("/api/docs/:id", wrap(async (req, res) => ((await docs.remove(+req.pa
 // Everything on one verse (or passage): your study sections, Field Guide pages, the verse text.
 app.get("/api/verse/:book/:ch/:v", wrap(async (req, res) => {
   const b = +req.params.book, c = +req.params.ch, v = +req.params.v, ve = +req.query.ve || null;
-  res.json({ label: Refs.format({ book: b, ch: c, vs: v, ve }), text: english.verses(b, c, v, ve), translation: english.SHORT,
+  res.json({ label: Refs.format({ book: b, ch: c, vs: v, ve }), text: english.verses(b, c, v, ve), translation: english.which(b, c).short,
     sections: await docs.byRef({ book: b, ch: c, vs: v, ve }), fieldGuide: fg.forPassage(b, c, v, ve || v) });
 }));
 
@@ -156,7 +169,7 @@ app.get("/api/search", wrap(async (req, res) => {
   const ref = Refs.parse(q);
   if (ref) {
     const text = ref.ch && ref.vs && !ref.ch2 ? english.verses(ref.book, ref.ch, ref.vs, ref.ve) : "";
-    return res.json({ kind: "ref", ref, label: Refs.format(ref), text, translation: english.SHORT, sections: await docs.byRef(ref),
+    return res.json({ kind: "ref", ref, label: Refs.format(ref), text, translation: english.which(ref.book, ref.ch || 1).short, sections: await docs.byRef(ref),
       fieldGuide: ref.ch ? fg.forPassage(ref.book, ref.ch, ref.ch2 ? null : ref.vs, ref.ve) : [] });
   }
   const { hits } = await docs.byText(q);
@@ -301,6 +314,6 @@ app.use((err, req, res, next) => {
 });
 
 fg.start();
-db.migrate().then(() => docs.migrate())
+db.migrate().then(() => docs.migrate()).then(() => english.load(db)).then((n) => n && console.log(`NASB 1995: ${n} chapters`))
   .then(() => app.listen(PORT, () => console.log(`Darash listening on ${PORT}`)))
   .catch((e) => { console.error("Database setup failed:", e); process.exit(1); });

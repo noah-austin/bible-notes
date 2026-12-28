@@ -17,6 +17,9 @@ function book(b) {
 }
 // { verses: { v: [[startWord, endWord, strong], ...] } } or null.
 function chapter(b, c) {
+  // When the chapter is shown in the NASB, use the links built for its wording (english.words).
+  const own = require("./english").words(b, c);
+  if (own !== undefined) return own ? { verses: own } : null;
   const t = book(b);
   return t && t[String(c)] ? { verses: t[String(c)] } : null;
 }

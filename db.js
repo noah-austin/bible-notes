@@ -47,7 +47,34 @@ async function migrate() {
       created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (book, chapter, vs)
     );
+    -- Licensed Bible text (NASB 1995, used by permission of The Lockman Foundation). It lives only here,
+    -- never in the public repository. items: reading items as english.js gives them; notes: the
+    -- translation's footnotes by verse; words: English-word links to the original, as align.js gives them.
+    CREATE TABLE IF NOT EXISTS bible_text (
+      translation text NOT NULL, book smallint NOT NULL, chapter smallint NOT NULL,
+      items jsonb NOT NULL, notes jsonb NOT NULL DEFAULT '{}', words jsonb,
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (translation, book, chapter)
+    );
   `);
+}
+
+async function bibleRows(tr) {
+  const { rows } = await pool.query("SELECT book, chapter, items, notes, words FROM bible_text WHERE translation = $1", [tr]);
+  return rows;
+}
+// Replace one book's chapters: { chapter: { items, notes, words } }.
+async function saveBibleBook(tr, book, chapters) {
+  return tx(async (c) => {
+    await c.query("DELETE FROM bible_text WHERE translation = $1 AND book = $2", [tr, book]);
+    let n = 0;
+    for (const [ch, x] of Object.entries(chapters)) {
+      await c.query("INSERT INTO bible_text (translation, book, chapter, items, notes, words) VALUES ($1,$2,$3,$4,$5,$6)",
+        [tr, book, +ch, JSON.stringify(x.items), JSON.stringify(x.notes || {}), x.words ? JSON.stringify(x.words) : null]);
+      n++;
+    }
+    return n;
+  });
 }
 
 
@@ -183,4 +210,4 @@ async function deleteCommentary(slug) {
 }
 
 
-module.exports = { pool, tx, migrate, STRUCTURAL, getCompare, saveCompare, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary };
+module.exports = { pool, tx, migrate, bibleRows, saveBibleBook, STRUCTURAL, getCompare, saveCompare, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary };
