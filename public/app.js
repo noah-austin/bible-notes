@@ -72,7 +72,8 @@
     note: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>',
     home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/>',
-    guide: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+    guide: '<circle cx="12" cy="12" r="9"/><path d="M16 8l-2.6 5.4L8 16l2.6-5.4z" fill="currentColor" stroke-linejoin="round"/>',
+    talk: '<path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8a1.5 1.5 0 0 1-1.5 1.5H12l-4 3.2V16H5.5A1.5 1.5 0 0 1 4 14.5v-8A1.5 1.5 0 0 1 5.5 5z" stroke-linejoin="round"/>',
     print: '<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7" rx="1.5"/><path d="M7 14h10v6H7z"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
     down: '<path d="m7 10 5 5 5-5"/>', up: '<path d="m7 14 5-5 5 5"/>', left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
@@ -1176,7 +1177,7 @@
       if (it[0] === "p") { flush(); continue; }
       const v = it[1], st = D.starts[v] || [], f = fgC[v] || 0;
       const marks = (st.length ? `<span class="nm" data-doc="${st[0].doc}" data-anchor="${esc(st[0].anchor)}" title="${esc(st.map((x) => x.heading || x.title).join("; "))}">${icon("note", "xs")}${st.length > 1 ? st.length : ""}</span>` : "")
-        + (f ? `<span class="nm fg" title="Field Guide pages">${icon("guide", "xs")}${f > 1 ? f : ""}</span>` : "");
+        + (f ? `<span class="nm fg" title="Field Guide pages">${icon("talk", "xs")}${f > 1 ? f : ""}</span>` : "");
       para.push(`<span class="bv${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn${marks ? " has" : ""}">${v}${marks}</sup>${wordsHtml(it[2], v)}</span>`);
       for (const x of st) pending.push(`<a class="note-mini" href="${docHref(x.doc, x.anchor)}" data-doc="${x.doc}" data-anchor="${esc(x.anchor)}"><span class="on">${rd.ch}:${v}${x.ve ? "-" + x.ve : ""}</span><b>${esc(x.heading || x.title)}</b><span class="sn">${esc(x.title)}</span></a>`);
     }
