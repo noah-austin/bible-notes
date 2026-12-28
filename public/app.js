@@ -434,9 +434,11 @@
   const DK = { id: 0, doc: null, edit: false, dirty: false, saving: null, again: false, ed: null, hidden: false, timer: 0 };
   const $desk = document.getElementById("desk");
   const $pill = document.getElementById("deskpill");
-  const wide = () => window.matchMedia("(min-width: 900px)").matches;
-  const deskW = load("bn-desk-w", 0);
-  if (deskW) document.documentElement.style.setProperty("--desk-w", deskW + "px");
+  const wide = () => window.matchMedia("(min-width: 760px)").matches;
+  // The pane's width is kept as a share of the screen beside the side bar, so it suits portrait and landscape.
+  let deskF = load("bn-desk-w", 0);
+  if (deskF > 1) deskF = deskF / Math.max(600, window.innerWidth - 84); // older saves were in pixels
+  if (deskF) document.documentElement.style.setProperty("--desk-w", `calc((100vw - 84px) * ${Math.min(0.68, Math.max(0.32, deskF)).toFixed(3)})`);
 
   // Layout of the right side: the study, the commentary, or both. Both side by side (three columns with
   // the Bible) when the screen is wide enough; otherwise tabs at the top of the pane flip between them.
@@ -776,12 +778,14 @@
     if (!e.target.closest("#dksplit")) return;
     e.preventDefault();
     const move = (ev) => {
-      const w = Math.max(340, Math.min(window.innerWidth - 84 - 340, window.innerWidth - ev.clientX));
-      document.documentElement.style.setProperty("--desk-w", w + "px");
+      const avail = window.innerWidth - 84, min = Math.min(340, avail * 0.4);
+      const w = Math.max(min, Math.min(avail - min, window.innerWidth - ev.clientX));
+      DK.deskF = w / avail;
+      document.documentElement.style.setProperty("--desk-w", `calc((100vw - 84px) * ${DK.deskF.toFixed(3)})`);
     };
     const up = () => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-      save("bn-desk-w", parseInt(getComputedStyle(document.documentElement).getPropertyValue("--desk-w"), 10) || 0);
+      if (DK.deskF) save("bn-desk-w", +DK.deskF.toFixed(3));
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   });
