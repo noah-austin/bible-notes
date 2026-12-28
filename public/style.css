@@ -666,3 +666,10 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 .note-body li > ul ul, .doc-ed li > ul ul { list-style-type: square; }
 .note-body li > ol, .doc-ed li > ol { list-style-type: lower-alpha; }
 @media print { .sheet .note-body ol > li::marker { color: #7a5410; } }
+/* Offline */
+.off-badge { position: fixed; top: calc(env(safe-area-inset-top) + var(--top-h) + 6px); left: 50%; transform: translateX(-50%); z-index: 90; pointer-events: none;
+  font: 650 0.72rem var(--sans); letter-spacing: 0.04em; text-transform: uppercase; color: var(--paper); background: var(--ink-2); padding: 3px 10px; border-radius: 999px; opacity: 0.9; }
+.off-row { align-items: flex-start; gap: 14px; }
+.off-row > span { display: flex; flex-direction: column; gap: 2px; }
+.off-row .btn { flex: none; }
+@media print { .off-badge { display: none; } }

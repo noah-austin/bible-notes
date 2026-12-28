@@ -53,3 +53,6 @@
 - Stored Markdown uses backslash escapes for literal characters (`\*`, and `\#`, `\-`, `\>` at a line start);
   editor.js writes them, `inline`/`inlineMd`/`Doc.plain` read them. Lists: `- ` bullets and `1. ` numbers, nested by
   two spaces a level (`DocEditor.listLine`/`listHtml`, shared with the read view); Tab / Shift+Tab nest items in the editor.
+- Offline (public/sw.js): network first, saved copy when offline or slow. Shell files are listed in `FILES` (add new
+  front-end files there and bump `SHELL`). The app keeps the library (`keepLibrary`), can download every chapter
+  (`keepBible`, Reading settings), and queues quick notes written offline (`bn-pending`). Sign out clears the cache.

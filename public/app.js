@@ -32,9 +32,11 @@
     setTimeout(() => t.remove(), 2400);
   }
 
+  // A failed connection reads as "offline" rather than a browser error message.
+  const fetchApi = (u, o) => fetch(u, o).catch(() => { throw Object.assign(new Error("You're offline"), { offline: true }); });
   async function api(path, opts = {}) {
     const my = SEQ;
-    const res = await fetch("/api" + path, {
+    const res = await fetchApi("/api" + path, {
       method: opts.method || "GET",
       headers: opts.body ? { "Content-Type": "application/json" } : {},
       body: opts.body ? JSON.stringify(opts.body) : undefined,
@@ -72,6 +74,64 @@
     user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-3.8 3.8-5.5 7-5.5s6 1.7 7 5.5"/>',
   };
   const icon = (n, cls) => `<svg class="i ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+
+  // ---------- offline ----------
+  // sw.js keeps the app and everything it has read on this device. Here: the Offline badge, keeping the whole
+  // library (every study and note, and the chapters and commentary they cover) fresh, the whole-Bible download,
+  // and quick notes written while offline (sent when the connection comes back).
+  const SW = "serviceWorker" in navigator;
+  if (SW) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  function swPost(msg) { return SW && navigator.serviceWorker.ready.then((r) => r.active && r.active.postMessage(msg)); }
+  function onlineState() {
+    document.body.classList.toggle("offline", !navigator.onLine);
+    let b = document.getElementById("offbadge");
+    if (!navigator.onLine && !b) { b = document.createElement("div"); b.id = "offbadge"; b.className = "off-badge"; b.textContent = "Offline"; b.title = "Showing what's saved on this device. Changes are kept and sent when you're back online."; document.body.appendChild(b); }
+    if (navigator.onLine && b) b.remove();
+  }
+  window.addEventListener("online", () => { onlineState(); sendPending(); setTimeout(keepLibrary, 3000); });
+  window.addEventListener("offline", onlineState);
+
+  async function keepLibrary(force) {
+    if (!SW || !navigator.onLine) return;
+    const last = load("bn-kept-at", 0);
+    if (!force && Date.now() - last < 3 * 3600e3) return;
+    const all = await api("/docs?limit=500", { any: true }).catch(() => null);
+    if (!all) return;
+    const urls = new Set(["/api/me", "/api/meta", "/api/fg", "/api/docs?kind=study&limit=8", "/api/docs?kind=note&limit=5", "/api/docs?" + qs({ tag: "" }), "/api/docs?limit=500"]);
+    const chs = new Set();
+    for (const d of all.docs) {
+      urls.add("/api/docs/" + d.id);
+      for (const r of Refs.extract(d.passage || "")) {
+        if (!r.book) continue;
+        urls.add("/api/book/" + r.book);
+        const a = r.ch || 1, z = r.ch2 || r.ch || Math.min(Refs.chapters(r.book), 3);
+        for (let c = a; c <= z && c - a < 30; c++) chs.add(r.book + "/" + c);
+      }
+    }
+    const l = lastRead();
+    if (l) for (let c = Math.max(1, l.ch - 1); c <= Math.min(Refs.chapters(l.book), l.ch + 3); c++) chs.add(l.book + "/" + c);
+    for (const k of [...chs].slice(0, 120)) { urls.add("/api/read/" + k); urls.add("/api/commentary/" + k); }
+    swPost({ type: "keep", urls: [...urls], id: "library" });
+    save("bn-kept-at", Date.now());
+  }
+  // The text of every chapter (about 7 MB to download), for reading anywhere.
+  function keepBible(onProgress) {
+    const urls = [];
+    for (let b = 1; b <= 66; b++) for (let c = 1; c <= Refs.chapters(b); c++) urls.push(`/api/read/${b}/${c}`);
+    const h = (e) => { if (e.data && e.data.id === "bible") { onProgress(e.data); if (e.data.done === e.data.total) { navigator.serviceWorker.removeEventListener("message", h); if (!e.data.failed) save("bn-bible-kept", Date.now()); } } };
+    navigator.serviceWorker.addEventListener("message", h);
+    swPost({ type: "keep", urls, id: "bible" });
+  }
+
+  // Quick notes written offline wait here and are sent when the connection comes back.
+  async function sendPending() {
+    const list = load("bn-pending", []);
+    if (!list.length || !navigator.onLine) return;
+    const left = [];
+    for (const n of list) await api("/docs", { method: "POST", any: true, body: n }).catch((e) => { if (e.offline || !e.status || e.status >= 500) left.push(n); });
+    save("bn-pending", left);
+    if (left.length < list.length) { META = null; toast(`Sent ${plural(list.length - left.length, "note")} written offline`); }
+  }
 
   // ---------- reading settings ----------
   let SET = { theme: "auto", size: 1.14, inline: false, ...load("bn-set", {}) };
@@ -280,7 +340,7 @@
         + `<p class="attr row"><a href="/api/export.md">Export (Markdown)</a><span class="dot"></span><a href="/api/export.json">Backup (JSON)</a><span class="dot"></span><button class="linkish" data-keys style="font-size:inherit">Keyboard shortcuts</button><span class="dot"></span><button class="linkish" id="signout" style="font-size:inherit">Sign out</button></p>`;
       $r.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => newStudy("")));
       $r.querySelector("[data-keys]").onclick = openKeys;
-      document.getElementById("signout").onclick = async () => { await flushSave(); await api("/logout", { method: "POST" }).catch(() => {}); showLogin(); };
+      document.getElementById("signout").onclick = async () => { await flushSave(); await api("/logout", { method: "POST" }).catch(() => {}); swPost({ type: "clear" }); forget("bn-kept-at"); forget("bn-bible-kept"); showLogin(); };
       return;
     }
     const data = await api("/search?" + qs({ q }));
@@ -613,6 +673,7 @@
         DK.dirty = true; status("Not saved");
         if (e.status === 409) return conflict();
         if (e.message === "signed out") return;
+        if (e.offline || !navigator.onLine) { status("Offline: kept on this device"); return; } // sent when back online
         toast("Not saved yet. Kept on this device; trying again.");
         DK.retry = setTimeout(() => saveDoc(), 8000);
       })
@@ -928,8 +989,20 @@
         <div class="set-row"><span>Theme</span><div class="themes">${[["auto", "linear-gradient(135deg,#fbf8f2 50%,#121417 50%)"], ["paper", "#fbf8f2"], ["sepia", "#f3ead7"], ["night", "#121417"]].map(([t, bg]) => `<button data-th="${t}" class="${SET.theme === t ? "on" : ""}" style="background:${bg}" aria-label="${t}" title="${t === "auto" ? "Match the phone" : t}"></button>`).join("")}</div></div>
         <div class="set-row"><span>Show study sections under verses</span><input type="checkbox" id="inl" ${SET.inline ? "checked" : ""} style="width:22px;height:22px"></div>
         <p class="faint small">A small gold mark by a verse number means a section of one of your studies starts there. Tap a word for its Greek or Hebrew; tap a verse number for your notebook and commentary.</p>
+        ${SW ? `<div class="set-row off-row"><span>Offline<span class="faint small" id="offst">${load("bn-bible-kept", 0) ? "The whole Bible text is on this device." : "Your studies, notes and the chapters you open are kept on this device."}</span></span><button class="btn" id="keepbible">${load("bn-bible-kept", 0) ? "Update" : "Download the Bible"}</button></div>` : ""}
         <p><button class="linkish small" id="keys">Keyboard shortcuts</button></p></div>`, { short: true });
       $p.querySelector("#keys").onclick = openKeys;
+      const kb = $p.querySelector("#keepbible");
+      if (kb) kb.onclick = () => {
+        if (!navigator.onLine) return toast("You're offline");
+        kb.disabled = true;
+        const st = $p.querySelector("#offst");
+        keepLibrary(true);
+        keepBible((m) => {
+          st.textContent = m.done < m.total ? `Downloading: ${Math.round((m.done / m.total) * 100)}%` : m.failed ? `Done, but ${m.failed} chapters failed. Try again.` : "The whole Bible text is on this device.";
+          if (m.done === m.total) { kb.disabled = false; kb.textContent = "Update"; }
+        });
+      };
       $p.querySelectorAll("[data-sz]").forEach((b) => (b.onclick = () => {
         const i = Math.max(0, Math.min(sizes.length - 1, sizes.findIndex((s) => s >= SET.size - 0.001) + +b.dataset.sz));
         SET.size = sizes[i]; applySettings();
@@ -1269,7 +1342,13 @@
             await api("/docs", { method: "POST", any: true, body: { kind: "note", passage: label, title: label, body, source: "Verse Notes" } });
             META = null; toast("Saved"); closePanel();
             if (RD && RD.book === book && RD.ch === ch) route();
-          } catch (err) { btn.disabled = false; if (err.message !== "signed out") toast("Not saved: " + err.message); }
+          } catch (err) {
+            btn.disabled = false;
+            if (err.offline) {
+              save("bn-pending", [...load("bn-pending", []), { kind: "note", passage: label, title: label, body, source: "Verse Notes" }]);
+              toast("Offline: kept on this device, sent when you're back online"); closePanel();
+            } else if (err.message !== "signed out") toast("Not saved: " + err.message);
+          }
         };
         $b.querySelector("#newst").onclick = () => newStudy(label);
         $b.querySelectorAll("[data-ins]").forEach((x) => (x.onclick = async () => {
@@ -1585,7 +1664,9 @@
   window.addEventListener("hashchange", route);
   fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => {
     if (!me.signedIn) return showLogin();
-    setTimeout(() => flushDrafts().catch(() => {}), 1500);
+    onlineState();
+    setTimeout(() => { flushDrafts().catch(() => {}); sendPending(); }, 1500);
+    setTimeout(() => keepLibrary(), 6000);
     // Reopen the study that was open last time (tucked away on a phone).
     if (load("bn-com", 0) && wide()) setTimeout(openCom, 400);
     const open = load("bn-desk", null);

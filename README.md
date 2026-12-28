@@ -18,6 +18,8 @@ section under those verses, so it shows up while you read them.
   tab) to open a commentary in the right pane. It follows you from chapter to chapter; tapping a verse number scrolls it
   to that verse. With a study open too, screens 1100px and wider show three columns
   (Bible, commentary, study); narrower screens show Study / Commentary tabs at the top of the pane.
+- **Works offline.** Studies, notes, and the chapters and commentary they cover are kept on the device; Reading
+  settings can download the whole Bible text. Edits and quick notes made offline are sent when the connection returns.
 - **Filed under verses.** A section's heading verses and quoted verses are its main passage; other references are
   mentions. Reading a chapter shows a gold mark where one of your sections starts; tapping a verse number lists them.
 - **Keyboard.** Cmd K go to or search, Cmd E read/edit, Cmd S save, Cmd \\ close or reopen the study, N new study, C commentary beside the text,
