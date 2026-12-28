@@ -1609,7 +1609,14 @@
   function comText(t) {
     const linkRef = (s) => Refs.linkify(s, (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`);
     return String(t || "").split(/\n\s*\n|\n(?=[IVX]+\.\s|\d+\.\s)/).map((p) => p.trim()).filter(Boolean)
-      .map((p) => `<p>${linkRef(esc(p)).replace(/\n/g, "<br>")}</p>`).join("");
+      .map((p) => (/^\|.*\|$/.test(p.split("\n")[0]) && p.split("\n").every((l) => /^\|.*\|$/.test(l.trim())) ? comTable(p, linkRef)
+        : `<p>${linkRef(esc(p)).replace(/\n/g, "<br>")}</p>`)).join("");
+  }
+  // A table in the notes is kept as "| a | b |" rows; the first row is its heading row.
+  function comTable(p, linkRef) {
+    const rows = p.split("\n").map((l) => l.trim().slice(1, -1).split("|").map((c) => c.trim()));
+    const cell = (tag, c) => `<${tag}>${linkRef(esc(c))}</${tag}>`;
+    return `<div class="com-tbl"><table>${rows.map((r, i) => `<tr>${r.map((c) => cell(i ? "td" : "th", c)).join("")}</tr>`).join("")}</table></div>`;
   }
   const comRange = (e) => (e.vs == null ? "" : e.ve && e.ve !== e.vs ? `${e.chapter}:${e.vs}-${e.ve}` : `${e.chapter}:${e.vs}`);
   function comEntry(e, open) {

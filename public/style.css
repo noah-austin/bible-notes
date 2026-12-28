@@ -785,3 +785,11 @@ body.calm .backpill { opacity: 0; transform: translateY(12px); pointer-events: n
 body.calm.peek .top, body.calm.peek .tabbar { transform: none; opacity: 1; pointer-events: auto; }
 body.calm.up .top, body.calm.up .backpill { transform: none; opacity: 1; pointer-events: auto; }
 @media (max-width: 759px) { body.panel-open .backpill { display: none; } }
+
+/* Tables in commentary notes */
+.com-tbl { overflow-x: auto; margin: 10px 0 14px; -webkit-overflow-scrolling: touch; }
+.com-tbl table { border-collapse: collapse; font-family: var(--sans); font-size: 0.82rem; line-height: 1.35; min-width: 100%; }
+.com-tbl th, .com-tbl td { border-bottom: 1px solid var(--rule); padding: 6px 10px 6px 0; text-align: left; vertical-align: top; }
+.com-tbl th { font-weight: 650; color: var(--ink); border-bottom: 1.5px solid var(--rule-2); white-space: nowrap; }
+.com-tbl td { color: var(--ink-2); }
+.com-tbl td:first-child { color: var(--ink-3); }
