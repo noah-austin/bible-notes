@@ -1232,6 +1232,46 @@
       .map((x, i) => (i === 0 ? x : x.toLowerCase())).map((x) => x.replace(/^(\d)(st|nd|rd|th)?$/, "$1$2 person").replace(/^(first|second|third)$/, "$1 person"))
       .join(", ");
   }
+  // Plain-English notes on what a word's grammar means, for the parts that change the sense.
+  const GRAM = {
+    Present: "an ongoing or repeated action", Imperfect: "an ongoing action in the past", Aorist: "a single, whole action (usually past)",
+    "2nd Aorist": "a single, whole action (usually past)", Future: "an action still to come", Perfect: "a finished action whose result lasts",
+    "2nd Perfect": "a finished action whose result lasts", Pluperfect: "a finished past action whose result lasted then",
+    Active: "the subject does it", Middle: "the subject acts for or on itself", Passive: "the subject receives the action",
+    "Middle or Passive": "the subject acts on itself or receives the action",
+    "Middle Deponent": "active in meaning (the form is middle)", "Passive Deponent": "active in meaning (the form is passive)", "Middle or Passive Deponent": "active in meaning",
+    Indicative: "states it as fact", Imperative: "a command", Subjunctive: "what may or should happen", Optative: "a wish (\u201cmay it be\u201d)",
+    Infinitive: "the \u201cto ___\u201d form", Participle: "a verb used like an adjective or noun (\u201c___ing\u201d, \u201cthe one who ___\u201d)",
+    Nominative: "the subject", Genitive: "\u201cof\u201d: whose, from what, about what", Dative: "\u201cto\u201d, \u201cfor\u201d, \u201cwith\u201d or \u201cin\u201d",
+    Accusative: "the object: who or what receives the action", Vocative: "someone spoken to directly",
+    Qal: "the simple form of the verb", Niphal: "passive or reflexive (is ___ed, ___s oneself)", Piel: "an intensive or repeated action",
+    Pual: "passive of the intensive (is ___ed thoroughly)", Hiphil: "causes it to happen (makes someone ___)", Hophal: "is made to ___",
+    Hithpael: "does it to or for oneself", Hitpael: "does it to or for oneself",
+    "Consecutive Imperfect": "\u201cand then ___\u201d: moves a story along", "Consecutive Perfect": "\u201cand ___\u201d: continues a command or what will happen",
+    Construct: "joined to the next word (\u201c___ of\u201d)",
+  };
+  const HEB_FORM = { Perfect: "a completed action", Imperfect: "an action not yet complete: future, ongoing or habitual" };
+  function grammarNotes(text, heb) {
+    const seen = new Set(), out = [];
+    String(text || "").replace(/\([^)]*\)/g, "").split(/\s*;\s*/).forEach((p) => {
+      const [k, v] = p.split("=").map((x) => (x || "").trim());
+      if (!v || seen.has(v)) return;
+      const note = (heb && k === "Form" && HEB_FORM[v]) || GRAM[v];
+      if (note) { seen.add(v); out.push([v, note]); }
+    });
+    return out;
+  }
+  // Strong's numbers in a derivation ("from G3326 (μετά)") become links to that word.
+  const strongLinks = (t) => esc(t).replace(/\b([GH])(\d{1,4})\b/g, (m, l, n) => `<a href="#/word/${l}${n}">${l}${n}</a>`);
+  // Strong's marks in his KJV lists (X, +, [idiom], [phrase]) dropped for reading.
+  const kjvList = (t) => String(t || "").replace(/\[(idiom|phrase)\]\s*/g, "").replace(/(^|[\s,(])[X+]\s+/g, "$1").replace(/\s+,/g, ",").trim();
+  const cap = (t) => String(t || "").replace(/^\s*(\w)/, (m, c) => c.toUpperCase());
+  // The lexicon's abbreviations, written out.
+  const ABBR = [["prop.", "literally"], ["metaph.", "figuratively"], ["absol.", "absolutely"], ["intrans.", "intransitive"], ["trans.", "transitive"],
+    ["pass.", "passive"], ["ptcp.", "participle"], ["subst.", "as a noun"], ["adv.", "adverb"], ["freq.", "frequently"], ["esp.", "especially"],
+    ["seq.", "followed by"], ["opp. to", "opposite of"], ["sc.", "namely"], ["cl.", "classical Greek"], ["c. gen.", "with the genitive"],
+    ["c. acc.", "with the accusative"], ["c. dat.", "with the dative"], ["c. inf.", "with an infinitive"], ["in LXX", "in the Septuagint"]];
+  const unabbr = (h) => ABBR.reduce((t, [a, b]) => t.split(a).join(b), h);
   function lexHtml(t) { // lexicon text keeps only <b> and <i>
     return esc(t || "").replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").split(/\n+/).map((p) => `<p>${p}</p>`).join("");
   }
@@ -1393,16 +1433,22 @@
       const w = h[3] != null ? words[h[3]] : null;
       const lx = (L && L.lex[h[2]]) || {};
       const form = w ? ogForm(book, w.w) : lx.lemma || "";
+      const sg = lx.strongs;
+      const gnotes = w && w.code ? grammarNotes(L.morph[w.code], rtl) : [];
       return `<div class="wordcard" data-strong="${esc(h[2])}">
         <div class="wh"><span class="og big ${rtl ? "he" : ""}">${esc(form)}</span><span class="tl">${esc(w ? w.tr : lx.translit || "")}</span></div>
         <div class="gl">${esc(w ? gloss(w.gloss) : lx.gloss || "")}</div>
-        <dl class="kv-grid">
-          ${w && w.code ? `<dt>Form</dt><dd>${esc(parsing(L.morph[w.code]) || w.code)}</dd>` : ""}
-          <dt>Dictionary</dt><dd><span class="og ${rtl ? "he" : ""}" style="font-size:1.05rem">${esc(lx.lemma || (w && w.lemma) || "")}</span> ${esc(lx.translit || "")}${lx.gloss ? `, "${esc(lx.gloss)}"` : ""} <span class="faint tiny">${esc(h[2])}</span></dd>
-          ${lx.uses ? `<dt>Used</dt><dd>${plural(lx.uses, "verse")} in the ${rtl ? "Old" : "New"} Testament</dd>` : ""}
-        </dl>
-        <div class="lexdef"><p class="faint">Loading definition...</p></div>
-        <div class="row" style="margin-top:6px"><button class="linkish small" data-more>Full definition</button><span class="dot"></span><a class="small" href="#/word/${esc(h[2])}" style="font-weight:600">Every verse that uses it</a></div>
+        <div class="wsec"><div class="wsec-h">Meaning</div>
+          ${sg ? `<p class="wmean">${esc(cap(sg.def))}</p>
+            ${sg.from ? `<p class="wsub">${strongLinks(cap(sg.from))}</p>` : ""}
+            ${sg.kjv ? `<p class="wsub">Translated in the KJV as: ${esc(kjvList(sg.kjv))}</p>` : ""}`
+          : `<p class="wmean">${esc(cap(lx.gloss || (w && gloss(w.gloss)) || ""))}</p>`}
+          <p class="wsub">Dictionary form <span class="og ${rtl ? "he" : ""}">${esc(lx.lemma || (w && w.lemma) || "")}</span> ${esc(lx.translit || "")}${lx.uses ? `, used in ${plural(lx.uses, "verse")}` : ""} <span class="faint">${esc(sg ? "Strong's " + sg.num : h[2])}</span></p>
+        </div>
+        ${w && w.code ? `<div class="wsec"><div class="wsec-h">Its form here</div><p class="wform">${esc(parsing(L.morph[w.code]) || w.code)}</p>
+          ${gnotes.length ? `<ul class="wgram">${gnotes.map(([k, n]) => `<li><b>${esc(k)}:</b> ${esc(n)}</li>`).join("")}</ul>` : ""}</div>` : ""}
+        <details class="wlex"><summary>${rtl ? "Hebrew lexicon entry" : "Lexicon entry (Abbott-Smith)"}</summary><div class="lexdef open"><p class="faint">Loading...</p></div></details>
+        <p class="small" style="margin:8px 0 0"><a href="#/word/${esc(h[2])}" style="font-weight:600">Every verse that uses it</a></p>
       </div>`;
     };
     // One card per distinct original word ("shall not perish" is two Greek words).
@@ -1431,8 +1477,7 @@
     if (hitStrip) hitStrip.scrollIntoView({ inline: "center", block: "nearest" });
     $b.querySelectorAll(".wordcard[data-strong]").forEach(async (c) => {
       const def = c.querySelector(".lexdef");
-      c.querySelector("[data-more]").onclick = (ev) => { def.classList.toggle("open"); ev.target.textContent = def.classList.contains("open") ? "Less" : "Full definition"; };
-      try { const x = await cached("/word/" + c.dataset.strong); def.innerHTML = lexHtml(x.definition) || '<p class="faint">No definition.</p>'; }
+      try { const x = await cached("/word/" + c.dataset.strong); def.innerHTML = unabbr(lexHtml(x.definition)) || '<p class="faint">No definition.</p>'; }
       catch (err) { def.innerHTML = '<p class="faint">No definition available.</p>'; }
     });
   }
@@ -1678,10 +1723,12 @@
     }
     if (lastBook) html += "</div>";
     $app.innerHTML = `<div class="wordcard" style="margin-top:14px"><div class="wh"><span class="og big ${rtl ? "he" : ""}">${esc(e.lemma)}</span><span class="tl">${esc(e.translit)}</span></div>
-      <div class="gl">${esc(e.gloss)}</div><div class="faint small">${esc(e.strong)}, ${rtl ? "Hebrew" : "Greek"}</div></div>
-      <div class="lexdef open" style="margin-top:14px">${lexHtml(e.definition)}</div>
+      <div class="gl">${esc(e.gloss)}</div><div class="faint small">${esc(e.strongs ? "Strong's " + e.strongs.num : e.strong)}, ${rtl ? "Hebrew" : "Greek"}</div>
+      ${e.strongs ? `<div class="wsec"><div class="wsec-h">Meaning</div><p class="wmean">${esc(cap(e.strongs.def))}</p>${e.strongs.from ? `<p class="wsub">${strongLinks(cap(e.strongs.from))}</p>` : ""}${e.strongs.kjv ? `<p class="wsub">Translated in the KJV as: ${esc(kjvList(e.strongs.kjv))}</p>` : ""}</div>` : ""}</div>
+      <div class="wsec-h" style="margin-top:18px">${rtl ? "Hebrew lexicon entry" : "Lexicon entry (Abbott-Smith)"}</div>
+      <div class="lexdef open" style="margin-top:6px">${unabbr(lexHtml(e.definition))}</div>
       <h2>Used in ${plural(e.uses, "verse")}</h2>${html}
-      <p class="attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
+      <p class="attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Strong's definitions (1890, public domain) from the Open Scriptures edition, CC BY-SA.</p>`;
   }
 
   // ---------- Field Guide (read-only; edited in the Evangelism repo) ----------

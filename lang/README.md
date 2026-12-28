@@ -11,3 +11,7 @@ Built by `tools/build_lang.py` from STEPBible data by Tyndale House, Cambridge
 - `index.json.gz`: every verse each Strong's number appears in.
 
 Attribution: STEPBible.org, Tyndale House Cambridge, CC BY 4.0.
+
+Also `strongs.json.gz` and `strongs-lemmas.json`: Strong's Greek and Hebrew dictionaries (James Strong, 1890, public
+domain), from the Open Scriptures JSON edition (github.com/openscriptures/strongs, CC BY-SA), built by
+`tools/build_strongs.py`: `G3319 -> [definition, KJV renderings, derivation]`. Shown as "Meaning" on word cards.
