@@ -1827,7 +1827,10 @@
     const reading = /^#\/read\//.test(location.hash) && !document.body.classList.contains("panel-open");
     const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
     const bc = document.body.classList;
-    if (!reading || y <= 80 || atEnd) return calm(false);
+    if (!reading || y <= 80) return calm(false);
+    // At the end of the chapter the bars come back, but on a wide screen not the side rail: it would narrow the
+    // text, change the page's height and start a loop of jumping that keeps you from reaching the bottom.
+    if (atEnd) { if (wideRail.matches && bc.contains("calm")) bc.add("up"); else calm(false); return; }
     if (d > 0) { calm(true); bc.remove("up"); return; }
     // Scrolling back up: on a phone the bars return. On a wide screen only the top bar does, over the text;
     // the side rail stays away (it would push the text sideways) until the top of the page or the left edge.
