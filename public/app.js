@@ -941,17 +941,31 @@
     await meta().catch(() => {});
     const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Rom 8, Jn 3:16, or a topic" autocomplete="off" enterkeyhint="go"></form><div id="pkhint"></div><div id="pk"></div></div>`);
     const $pk = $p.querySelector("#pk");
-    const showBooks = () => {
-      $pk.innerHTML = bookListHtml(curBook);
-      $pk.querySelectorAll("[data-book]").forEach((b) => (b.onclick = () => showBook(+b.dataset.book)));
-      const c = $pk.querySelector(".cur");
-      if (c) c.scrollIntoView({ block: "center" });
+    // Every book shows at once, like a Bible's contents page. Tapping a book opens its chapters
+    // right under it; the book you are reading starts open.
+    let openB = 0;
+    const showBook = async (b, scroll = true) => {
+      $pk.querySelectorAll(".pk-ch").forEach((x) => x.remove());
+      $pk.querySelectorAll(".pk-bk.open").forEach((x) => x.classList.remove("open"));
+      if (openB === b && scroll) { openB = 0; return; }
+      openB = b;
+      const btn = $pk.querySelector(`[data-book="${b}"]`);
+      if (!btn) return;
+      btn.classList.add("open");
+      const box = document.createElement("div");
+      box.className = "pk-ch";
+      box.innerHTML = `${await chapterGridHtml(b, b === curBook ? curCh : 0)}<p class="small"><a href="#/notes/book/${b}">Studies and notes in ${esc(Refs.name(b))}</a></p>`;
+      if (openB !== b) return;
+      btn.after(box);
+      btn.scrollIntoView({ block: scroll ? "nearest" : "start" });
+      if (scroll) box.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
-    const showBook = async (b) => {
-      $pk.innerHTML = `<div class="open-ch"><div class="t"><span>${esc(Refs.name(b))}</span><button class="btn ghost" id="allb">All books</button></div>${await chapterGridHtml(b, b === curBook ? curCh : 0)}</div>
-        <p class="small"><a href="#/notes/book/${b}">Studies and notes in ${esc(Refs.name(b))}</a></p>`;
-      $pk.querySelector("#allb").onclick = showBooks;
-    };
+    const testament = (name, from, to) => `<div class="testament-h">${name}</div>` + Refs.BOOKS.slice(from, to).map((bk, i) => {
+      const n = from + i + 1, c = (META && META.counts && META.counts[n]) || 0;
+      return `<button class="pk-bk${n === curBook ? " cur" : ""}" data-book="${n}"><span>${esc(bk[0])}</span>${c ? `<span class="nc">${c}</span>` : ""}${icon("down", "sm")}</button>`;
+    }).join("");
+    $pk.innerHTML = `<div class="pk-books">${testament("Old Testament", 0, 39)}${testament("New Testament", 39, 66)}</div>`;
+    $pk.querySelectorAll("[data-book]").forEach((b) => (b.onclick = () => showBook(+b.dataset.book)));
     $p.querySelector("#goto").onsubmit = (e) => {
       e.preventDefault();
       const v = $p.querySelector("#gotoq").value.trim();
@@ -968,7 +982,7 @@
         ? `<button class="pk-go" type="submit" form="goto">${icon("book", "sm")}<span>Open <b>${esc(r.ch ? Refs.format(r) : Refs.name(r.book))}</b></span><kbd>Enter</kbd></button>`
         : `<button class="pk-go" type="submit" form="goto">${icon("search", "sm")}<span>Search your notebook and the Field Guide for <b>${esc(v)}</b></span><kbd>Enter</kbd></button>`;
     };
-    if (curBook) showBook(curBook); else showBooks();
+    if (curBook) showBook(curBook, false);
     if (focus || wide()) setTimeout(() => $p.querySelector("#gotoq").focus(), 40);
   }
   async function viewBooks() {
@@ -1664,8 +1678,24 @@
     }
   }
 
+  // While reading, the top bar and the tab bar (the side rail on an iPad) fade away as you scroll
+  // down, so the text has the whole screen. Scrolling up, reaching the end, or moving the
+  // pointer to the left edge brings them back.
+  let lastY = 0;
+  const calm = (on) => document.body.classList.toggle("calm", !!on);
+  window.addEventListener("scroll", () => {
+    const y = scrollY, d = y - lastY;
+    if (Math.abs(d) < 6) return;
+    lastY = y;
+    const reading = /^#\/read\//.test(location.hash) && !document.body.classList.contains("panel-open");
+    const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
+    calm(reading && y > 80 && d > 0 && !atEnd);
+  }, { passive: true });
+  document.addEventListener("mousemove", (e) => { if (e.clientX < 40 || e.clientY < 30) calm(false); }, { passive: true });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") calm(false); });
+
   applySettings();
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { calm(false); lastY = 0; route(); });
   fetch("/api/me", { credentials: "same-origin" }).then((r) => r.json()).then((me) => {
     if (!me.signedIn) return showLogin();
     onlineState();

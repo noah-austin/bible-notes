@@ -92,6 +92,16 @@ svg.i.sm { width: 18px; height: 18px; }
 main.wrap { max-width: 720px; margin: 0 auto; padding: 12px 18px calc(var(--tab-h) + 40px + env(safe-area-inset-bottom)); }
 main.wrap.read { max-width: 680px; padding-left: 22px; padding-right: 22px; }
 
+/* Reading: the bars fade away while you scroll down, and come back when you scroll up. */
+.top, .tabbar { transition: transform 0.3s ease, opacity 0.3s ease; }
+body.calm .top { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+body.calm .tabbar { transform: translateY(100%); opacity: 0; pointer-events: none; }
+:root { --rail: 0px; }
+@media (min-width: 760px) {
+  body.calm { --rail: 0px; }
+  body.calm .tabbar { transform: translateX(-100%); }
+}
+
 /* ---------- type ---------- */
 h1 { font-family: var(--serif); font-weight: 600; font-size: 1.7rem; line-height: 1.2; margin: 10px 0 6px; letter-spacing: -0.01em; }
 h2 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-3); font-weight: 700; margin: 28px 0 8px; }
@@ -312,6 +322,16 @@ mark { background: var(--gold-soft); color: inherit; border-radius: 3px; padding
 .testament-h { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 2px; }
 .open-ch .t { font-family: var(--serif); font-weight: 600; font-size: 1.15rem; padding: 4px 0 0; display: flex; justify-content: space-between; align-items: center; }
 @media (min-width: 600px) { .bk-list { columns: 3; } }
+.pk-bk { width: 100%; text-align: left; border: 0; background: none; padding: 11px 2px; font-size: 1rem; color: var(--ink);
+  display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--rule-2); }
+.pk-bk > span:first-child { flex: 1; }
+.pk-bk svg { color: var(--ink-3); transition: transform 0.2s; }
+.pk-bk.cur { color: var(--gold); font-weight: 700; }
+.pk-bk.open { border-bottom-color: transparent; font-weight: 700; }
+.pk-bk.open svg { transform: rotate(180deg); }
+.pk-bk .nc { font-size: 0.7rem; color: var(--gold); background: var(--gold-soft); border-radius: 999px; padding: 0 6px; font-weight: 700; }
+.pk-ch { border-bottom: 1px solid var(--rule-2); padding-bottom: 4px; }
+.pk-ch .small { margin: 0 0 8px; }
 
 /* ---------- settings sheet ---------- */
 .set-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--rule-2); gap: 12px; }
@@ -401,7 +421,8 @@ svg.i.xs { width: 13px; height: 13px; }
 
 /* ---- Wide screens: the tab bar becomes a side rail ---- */
 @media (min-width: 760px) {
-  body { padding-left: 84px; }
+  :root { --rail: 84px; }
+  body { padding-left: var(--rail); transition: padding-left 0.3s ease; }
   .tabbar { top: 0; bottom: 0; left: 0; right: auto; width: 84px; height: auto; flex-direction: column; justify-content: flex-start; gap: 6px;
     padding: calc(var(--top-h) + 14px) 0 0; border-top: 0; border-right: 1px solid var(--rule-2); background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .tabbar::before { content: "Darash"; position: absolute; top: 0; left: 0; right: 0; height: var(--top-h); display: flex; align-items: center; justify-content: center;
@@ -411,7 +432,7 @@ svg.i.xs { width: 13px; height: 13px; }
   .tabbar a.on { background: var(--gold-soft); }
   body.panel-open .tabbar { right: auto; }
   main.wrap { padding-bottom: 60px; }
-  .edge-nav.p { left: 92px; }
+  .edge-nav.p { left: calc(var(--rail) + 8px); transition: left 0.3s ease; }
 }
 .arrange { list-style: none; padding: 0; margin: 6px 0 14px; }
 .arrange li { display: flex; align-items: center; gap: 4px; padding: 8px 0 8px 2px; border-bottom: 1px solid var(--rule-2); transition: background-color 0.3s; }
@@ -533,11 +554,11 @@ body.desk-open .scrim { z-index: 65; }
   .dk-split { display: block; }
   .dk-min { display: none; }
   .desk-pill { display: none !important; }
-  body.desk-open main.wrap, body.desk-open main.wrap.read { margin-left: max(0px, calc((100vw - 84px - var(--desk-w) - 720px) / 2)); margin-right: var(--desk-w); }
+  body.desk-open main.wrap, body.desk-open main.wrap.read { margin-left: max(0px, calc((100vw - var(--rail) - var(--desk-w) - 720px) / 2)); margin-right: var(--desk-w); }
   body.desk-open .top, body.desk-open.panel-open .top { right: auto; margin-right: var(--desk-w); }
   body.desk-open .edge-nav.n, body.desk-open.panel-open .edge-nav.n { right: calc(var(--desk-w) + 8px); }
   /* With a study open, the verse and word panels rise from the bottom of the Bible side, so the study stays in view. */
-  body.desk-open .panel { z-index: 40; left: 84px; right: var(--desk-w); width: auto; top: auto; max-height: 58vh; border-radius: 18px 18px 0 0; border-left: 0;
+  body.desk-open .panel { z-index: 40; left: var(--rail); right: var(--desk-w); width: auto; top: auto; max-height: 58vh; border-radius: 18px 18px 0 0; border-left: 0;
     transform: translateY(105%); box-shadow: var(--shadow-up); padding-top: 0; }
   body.desk-open .panel.show { transform: none; }
   body.desk-open .panel .grip { display: block; }
@@ -676,3 +697,6 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 .off-row > span { display: flex; flex-direction: column; gap: 2px; }
 .off-row .btn { flex: none; }
 @media print { .off-badge { display: none; } }
+/* The Go to search box stays at the top while the book list scrolls under it. */
+.panel #goto { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: 0 -8px 0 var(--surface), 0 8px 10px -6px var(--surface); }
+.pk-bk { scroll-margin-top: 80px; }
