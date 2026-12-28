@@ -49,8 +49,22 @@
     if (!res.ok) { const e = new Error(data.error || "Request failed"); e.status = res.status; throw e; }
     return data;
   }
-  const cache = new Map();
-  const cached = (path) => { if (!cache.has(path)) cache.set(path, api(path, { any: true }).catch((e) => { cache.delete(path); throw e; })); return cache.get(path); };
+  // Answers kept in memory for this visit. They expire after 15 minutes, so an app left open for days
+  // (an iPad keeps it running) still picks up new commentaries and other changes on the server.
+  const cache = new Map(), CACHE_MS = 15 * 60e3;
+  const cached = (path) => {
+    const hit = cache.get(path);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.p;
+    const p = api(path, { any: true }).catch((e) => { cache.delete(path); throw e; });
+    cache.set(path, { p, at: Date.now() });
+    return p;
+  };
+  // Coming back to the app after a while starts with fresh answers.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > CACHE_MS) cache.clear();
+  });
 
   // ---------- icons (line drawings) ----------
   const ICONS = {
