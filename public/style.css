@@ -427,7 +427,7 @@ svg.i.xs { width: 13px; height: 13px; }
     padding: calc(var(--top-h) + 14px) 0 0; border-top: 0; border-right: 1px solid var(--rule-2); background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .tabbar::before { content: "Darash"; position: absolute; top: 0; left: 0; right: 0; height: var(--top-h); display: flex; align-items: center; justify-content: center;
     font-family: var(--serif); font-weight: 700; font-size: 1.05rem; color: var(--ink); border-bottom: 1px solid var(--rule-2); }
-  .tabbar a { flex: none; height: 64px; margin: 0 8px; border-radius: 12px; font-size: 0.72rem; }
+  .tabbar a { flex: none; height: 64px; margin: 0 8px; border-radius: 12px; font-size: 0.72rem; text-align: center; line-height: 1.15; }
   .tabbar a:hover { background: var(--raised); color: var(--ink); }
   .tabbar a.on { background: var(--gold-soft); }
   body.panel-open .tabbar { right: auto; }
