@@ -705,7 +705,7 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 .off-row .btn { flex: none; }
 @media print { .off-badge { display: none; } }
 /* The Go to search box stays at the top while the book list scrolls under it. */
-.panel #goto { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: 0 -8px 0 var(--surface), 0 8px 10px -6px var(--surface); }
+.panel #goto { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: 0 -24px 0 8px var(--surface), 0 8px 10px -6px var(--surface); }
 .pk-bk { scroll-margin-top: 80px; }
 
 /* ---- Home ---- */
@@ -752,7 +752,7 @@ main.wrap.home { max-width: 1040px; }
   .h-tiles { grid-template-columns: repeat(2, 1fr); }
   .h-tile { flex-direction: row; justify-content: flex-start; padding: 12px 14px; font-size: 0.86rem; }
 }
-@media (max-width: 420px) { .h-acts .btn svg { display: none; } .h-acts .btn { font-size: 0.9rem; } }
+@media (max-width: 420px) { .h-acts .btn svg { display: none; } .h-acts .btn { flex: 1 1 auto; font-size: 0.9rem; padding: 8px 12px; } }
 /* NASB: psalm titles, the translation label, and footnotes in the verse panel */
 .scripture .bs { font-family: var(--serif); font-style: italic; color: var(--ink-2); font-size: 0.95em; margin: 4px 0 8px; }
 .ch-meta .tr-l { color: var(--ink-3); font-weight: 650; }

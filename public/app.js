@@ -399,7 +399,7 @@
     const wordHtml = w ? `<a class="h-word" href="#/word/${esc(w.strong)}">
         <div class="eyebrow">${lg.lang === "greek" ? "Greek" : "Hebrew"} word of the day</div>
         <div class="h-lemma" lang="${lg.lang === "greek" ? "grc" : "he"}">${esc(w.lemma || w.w)}</div>
-        <div class="h-tr">${esc(w.tr)}<span class="dot"></span>${esc(w.strong)}</div>
+        <div class="h-tr">${esc(w.tr)}<span class="dot"></span>Strong's ${esc(String(w.strong).replace(/^([GH])0*(\d+).*$/, "$1$2"))}</div>
         <div class="h-gloss">${esc(w.gloss)}</div>
         <div class="h-where">${esc(Refs.name(last.book))} ${last.ch}:${w.v}</div></a>` : "";
     const docs = st.docs || [], top = docs[0], rest = docs.slice(1, 6);
@@ -1221,7 +1221,7 @@
   const langChapter = (b, c) => cached(`/lang/${b}/${c}`).catch(() => null);
   const isHeb = (b) => b <= 39;
   const heb = (w) => String(w || "").replace(/\//g, "");
-  const ogForm = (b, w) => (isHeb(b) ? heb(w) : w);
+  const ogForm = (b, w) => String(isHeb(b) ? heb(w) : w).replace(/\u00b6/g, ""); // the source marks paragraphs with a pilcrow
   // Glosses mark Hebrew prefixes with "/" ("in/ beginning") and the object marker as "<obj.>".
   const gloss = (g) => String(g || "").replace(/<\.?obj\.?>/g, "[obj]").replace(/\s*\/\s*/g, " ").replace(/\s+/g, " ").trim();
   // Grammar code expansion -> short readable parsing: "Verb, aorist, active, imperative, 2nd person, plural".
@@ -1270,8 +1270,16 @@
   const ABBR = [["prop.", "literally"], ["metaph.", "figuratively"], ["absol.", "absolutely"], ["intrans.", "intransitive"], ["trans.", "transitive"],
     ["pass.", "passive"], ["ptcp.", "participle"], ["subst.", "as a noun"], ["adv.", "adverb"], ["freq.", "frequently"], ["esp.", "especially"],
     ["seq.", "followed by"], ["opp. to", "opposite of"], ["sc.", "namely"], ["cl.", "classical Greek"], ["c. gen.", "with the genitive"],
-    ["c. acc.", "with the accusative"], ["c. dat.", "with the dative"], ["c. inf.", "with an infinitive"], ["in LXX", "in the Septuagint"]];
-  const unabbr = (h) => ABBR.reduce((t, [a, b]) => t.split(a).join(b), h);
+    ["c. acc.", "with the accusative"], ["bibl.", "biblical"], ["eccl.", "church"], ["cf.", "compare"], ["Heb.", "Hebrew"], ["Gr.", "Greek"], ["c. dat.", "with the dative"], ["c. inf.", "with an infinitive"], ["in LXX", "in the Septuagint"]];
+  const unabbr = (h) => ABBR.reduce((t, [a, b]) => t.replace(new RegExp("(^|[^A-Za-z])" + a.replace(/[.]/g, "\\.") + "(?=[\\s,;:)\\]]|$)", "g"), "$1" + b), h);
+  // New Testament references in the lexicon ("Jhn.13:35") become links. Old Testament ones are left as written:
+  // the lexicon cites the Septuagint, whose book names and numbering differ from English Bibles.
+  const NT_AB = ["Mat", "Mrk", "Luk", "Jhn", "Act", "Rom", "1Co", "2Co", "Gal", "Eph", "Php", "Col", "1Th", "2Th", "1Ti", "2Ti", "Tit", "Phm", "Heb", "Jas", "1Pe", "2Pe", "1Jn", "2Jn", "3Jn", "Jud", "Rev"];
+  const lexRefs = (h) => h.replace(/\b([123]?[A-Z][a-z]{1,2})\.(\d{1,3}):(\d{1,3})/g, (m, ab, c, v) => {
+    const i = NT_AB.indexOf(ab === "1Jo" ? "1Jn" : ab);
+    if (i < 0 || +c > Refs.chapters(40 + i)) return m;
+    return `<a class="ref" href="#/read/${40 + i}/${c}?v=${v}">${esc(Refs.name(40 + i))} ${c}:${v}</a>`;
+  });
   function lexHtml(t) { // lexicon text keeps only <b> and <i>
     return esc(t || "").replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").split(/\n+/).map((p) => `<p>${p}</p>`).join("");
   }
@@ -1477,7 +1485,7 @@
     if (hitStrip) hitStrip.scrollIntoView({ inline: "center", block: "nearest" });
     $b.querySelectorAll(".wordcard[data-strong]").forEach(async (c) => {
       const def = c.querySelector(".lexdef");
-      try { const x = await cached("/word/" + c.dataset.strong); def.innerHTML = unabbr(lexHtml(x.definition)) || '<p class="faint">No definition.</p>'; }
+      try { const x = await cached("/word/" + c.dataset.strong); def.innerHTML = lexRefs(unabbr(lexHtml(x.definition))) || '<p class="faint">No definition.</p>'; }
       catch (err) { def.innerHTML = '<p class="faint">No definition available.</p>'; }
     });
   }
@@ -1726,7 +1734,7 @@
       <div class="gl">${esc(e.gloss)}</div><div class="faint small">${esc(e.strongs ? "Strong's " + e.strongs.num : e.strong)}, ${rtl ? "Hebrew" : "Greek"}</div>
       ${e.strongs ? `<div class="wsec"><div class="wsec-h">Meaning</div><p class="wmean">${esc(cap(e.strongs.def))}</p>${e.strongs.from ? `<p class="wsub">${strongLinks(cap(e.strongs.from))}</p>` : ""}${e.strongs.kjv ? `<p class="wsub">Translated in the KJV as: ${esc(kjvList(e.strongs.kjv))}</p>` : ""}</div>` : ""}</div>
       <div class="wsec-h" style="margin-top:18px">${rtl ? "Hebrew lexicon entry" : "Lexicon entry (Abbott-Smith)"}</div>
-      <div class="lexdef open" style="margin-top:6px">${unabbr(lexHtml(e.definition))}</div>
+      <div class="lexdef open" style="margin-top:6px">${lexRefs(unabbr(lexHtml(e.definition)))}</div>
       <h2>Used in ${plural(e.uses, "verse")}</h2>${html}
       <p class="attr">Lexicon and word data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0. Strong's definitions (1890, public domain) from the Open Scriptures edition, CC BY-SA.</p>`;
   }
