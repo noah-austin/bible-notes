@@ -700,3 +700,49 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible, summary:focus-v
 /* The Go to search box stays at the top while the book list scrolls under it. */
 .panel #goto { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: 0 -8px 0 var(--surface), 0 8px 10px -6px var(--surface); }
 .pk-bk { scroll-margin-top: 80px; }
+
+/* ---- Home ---- */
+main.wrap.home { max-width: 1040px; }
+.h-hello { margin: 14px 2px 14px; }
+.h-date { font-size: 0.78rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.h-hello h1 { font-size: 2rem; margin: 2px 0 0; }
+.h-grid { display: flex; flex-direction: column; gap: 14px; }
+.h-main, .h-side { display: contents; }
+.o1 { order: 1; } .o2 { order: 2; } .o3 { order: 3; } .o4 { order: 4; } .o5 { order: 5; } .o6 { order: 6; } .o7 { order: 7; }
+.h-card .dot, .h-meta .dot { margin: 0 7px; }
+.h-acts .btn { flex: 1 1 0; justify-content: center; min-width: 0; padding: 8px 10px; }
+.h-main .group-h, .h-side .group-h { margin-top: 10px; }
+.h-card { background: var(--surface); border: 1px solid var(--rule-2); border-radius: var(--radius); padding: 18px 20px; }
+.h-card > a { display: block; color: inherit; }
+.h-reading { background: linear-gradient(160deg, var(--gold-soft), var(--surface) 70%); border-color: var(--gold-soft); }
+.h-ref { font-family: var(--serif); font-size: 2rem; font-weight: 600; line-height: 1.15; margin-top: 4px; }
+.h-head { font-size: 0.82rem; font-weight: 650; color: var(--ink-3); margin-top: 10px; }
+.h-verse { font-family: var(--serif); font-size: 1.08rem; line-height: 1.6; color: var(--ink); margin: 4px 0 0;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.h-verse sup { color: var(--gold); font-family: var(--sans); font-size: 0.7rem; font-weight: 700; margin-right: 4px; }
+.h-meta { font-size: 0.8rem; color: var(--ink-3); margin-top: 8px; }
+.h-meta:empty { display: none; }
+.h-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.h-study .h-st { font-family: var(--serif); font-size: 1.3rem; font-weight: 600; line-height: 1.25; margin: 4px 0 2px; }
+.h-study .m { margin-top: 8px; font-size: 0.8rem; color: var(--ink-3); display: flex; align-items: center; flex-wrap: wrap; }
+.h-study .m .on { color: var(--gold); font-weight: 650; }
+.h-study .eyebrow, .h-word .eyebrow { color: var(--teal); }
+.h-word { text-align: left; }
+.h-lemma { font-family: var(--serif); font-size: 2.1rem; line-height: 1.2; margin-top: 6px; }
+.h-tr { font-size: 0.9rem; color: var(--ink-2); font-style: italic; margin-top: 2px; display: flex; align-items: center; }
+.h-gloss { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; margin-top: 8px; }
+.h-where { font-size: 0.8rem; color: var(--teal); font-weight: 650; margin-top: 6px; }
+.h-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.h-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 4px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--rule-2); color: var(--ink); font-size: 0.76rem; font-weight: 650; text-align: center; }
+.h-tile svg { color: var(--gold); }
+.h-tile:active, .h-tile:hover { background: var(--raised); }
+.h-foot { margin-top: 30px; }
+@media (min-width: 860px) {
+  .h-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; gap: 14px 28px; }
+  .h-main, .h-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .h-acts .btn { flex: none; padding: 8px 14px; }
+  .h-tiles { grid-template-columns: repeat(2, 1fr); }
+  .h-tile { flex-direction: row; justify-content: flex-start; padding: 12px 14px; font-size: 0.86rem; }
+}
+@media (max-width: 420px) { .h-acts .btn svg { display: none; } .h-acts .btn { font-size: 0.9rem; } }

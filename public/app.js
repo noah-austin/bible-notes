@@ -322,27 +322,7 @@
       location.hash = v ? "#/search?" + qs({ q: v }) : "#/";
     };
     const $r = document.getElementById("results");
-    if (!q) {
-      const [m, st, nt] = await Promise.all([meta(), api("/docs?kind=study&limit=8"), api("/docs?kind=note&limit=5")]);
-      const last = lastRead();
-      const open = load("bn-desk", null);
-      const cont = (last ? `<a class="continue" href="#/read/${last.book}/${last.ch}"><div><div class="eyebrow">Continue reading</div><div class="ref">${esc(last.label)}</div></div>${icon("right")}</a>` : "")
-        + (open && DK.doc && DK.id === open.id ? `<a class="continue study" href="${docHref(DK.id)}"><div><div class="eyebrow">Open study</div><div class="ref">${esc(docName(DK.doc))}</div></div>${icon("right")}</a>` : "");
-      $r.innerHTML = (cont ? `<div class="conts">${cont}</div>` : "")
-        + `<div class="group-h"><h2 style="margin:0">Studies</h2><span class="row" style="gap:14px"><button class="linkish small" data-new>New study</button><a href="#/notes">All</a></span></div>`
-        + (st.docs.length ? `<div class="list">${st.docs.map((d) => docItem(d)).join("")}</div>` : `<div class="empty">No studies yet. <button class="linkish" data-new>Start one</button>.</div>`)
-        + (nt.docs.length ? `<div class="group-h"><h2 style="margin:0">Notes</h2><a href="#/notes?by=notes">All</a></div><div class="list">${nt.docs.map((d) => docItem(d)).join("")}</div>` : "")
-        + (m.topics.length ? `<h2>Topics</h2><div class="chips">${m.topics.slice(0, 16).map((t) => `<a class="chip" href="#/notes?${qs({ tag: t.tag })}">${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>` : "")
-        + `<h2>Library</h2><div class="list">
-            <a class="item row-item" href="#/books">${icon("grid")}<div class="t" style="flex:1">Books of the Bible</div>${icon("right", "sm")}</a>
-            <a class="item row-item" href="#/library">${icon("layers")}<div class="t" style="flex:1">Commentaries</div>${icon("right", "sm")}</a>
-            <a class="item row-item" href="#/fg">${icon("guide")}<div class="t" style="flex:1">Field Guide</div>${icon("right", "sm")}</a></div>`
-        + `<p class="attr row"><a href="/api/export.md">Export (Markdown)</a><span class="dot"></span><a href="/api/export.json">Backup (JSON)</a><span class="dot"></span><button class="linkish" data-keys style="font-size:inherit">Keyboard shortcuts</button><span class="dot"></span><button class="linkish" id="signout" style="font-size:inherit">Sign out</button></p>`;
-      $r.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => newStudy("")));
-      $r.querySelector("[data-keys]").onclick = openKeys;
-      document.getElementById("signout").onclick = async () => { await flushSave(); await api("/logout", { method: "POST" }).catch(() => {}); swPost({ type: "clear" }); forget("bn-kept-at"); forget("bn-bible-kept"); showLogin(); };
-      return;
-    }
+    if (!q) return homeView($r);
     const data = await api("/search?" + qs({ q }));
     if (data.kind === "ref") {
       const r = data.ref;
@@ -366,6 +346,73 @@
       + (kv.length ? `<h2>Key verses</h2><div class="list">${kv.map((k) => `<a class="item" href="#/read/${k.book}/${k.ch}?v=${k.vs}"><div class="t" style="color:var(--gold)">${esc(k.label)}</div>${k.text ? `<div class="s" style="-webkit-line-clamp:3">${esc(k.text)}</div>` : ""}</a>`).join("")}</div>` : "")
       + fgList(data.fieldGuide, "From your Field Guide") + (comHits ? `<h2>In your commentaries</h2><div class="list">${comHits}</div>` : "")
       + (!data.hits.length && !data.fieldGuide.length && !comHits ? `<div class="empty">Nothing found.</div>` : "");
+  }
+
+  // ---------- home ----------
+  // A desk to sit down at: where you left off in the Bible, the study you were last in, a Greek or
+  // Hebrew word from the chapter you are reading, then your recent work and the way into everything else.
+  const dayNo = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5);
+  function wordOfDay(lg) {
+    if (!lg || !lg.verses) return null;
+    const seen = new Set(), pool = [];
+    for (const v of lg.verses) for (const w of v.words) {
+      const c = w.code || "", ok = lg.lang === "greek" ? /^(N-|V-|A-)/.test(c) && !/-(P|PRI|LI|OI)$/.test(c) : /^H(Nc|V|Aa)/.test(c);
+      if (!ok || !w.strong || !w.gloss || !/^[a-z]/.test(w.gloss.replace(/^[^a-zA-Z]+/, "")) || seen.has(w.strong)) continue;
+      seen.add(w.strong); pool.push({ ...w, v: v.v });
+    }
+    return pool.length ? pool[(dayNo() * 7919) % pool.length] : null;
+  }
+  async function homeView($r) {
+    $app.classList.add("home");
+    const last = lastRead() || { book: 43, ch: 1, label: "John 1" };
+    const [m, st, nt, rd, lg] = await Promise.all([meta(), api("/docs?kind=study&limit=7"), api("/docs?kind=note&limit=4"),
+      cached(`/read/${last.book}/${last.ch}`).catch(() => null), cached(`/lang/${last.book}/${last.ch}`).catch(() => null)]);
+    const now = new Date(), hr = now.getHours();
+    const hello = hr < 5 ? "Good evening" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
+    const items = (rd && rd.items) || [], firstV = items.find((x) => x[0] === "v"), head = items.find((x) => x[0] === "h");
+    const here = (rd && rd.docs && rd.docs.docs) || [];
+    const contHtml = `<a class="h-cont" href="#/read/${last.book}/${last.ch}">
+        <div class="eyebrow">Continue reading</div>
+        <div class="h-ref">${esc(last.label || Refs.name(last.book) + " " + last.ch)}</div>
+        ${head ? `<div class="h-head">${esc(head[1])}</div>` : ""}
+        ${firstV ? `<p class="h-verse"><sup>${firstV[1]}</sup>${esc(firstV[2])}</p>` : ""}
+        <div class="h-meta">${dots([here.length ? plural(here.length, "study", "studies") + " on this chapter" : "", rd && rd.fieldGuide && rd.fieldGuide.length ? plural(rd.fieldGuide.length, "Field Guide page") : ""].filter(Boolean))}</div>
+      </a>
+      <div class="h-acts"><a class="btn primary" href="#/read/${last.book}/${last.ch}">${icon("book", "sm")}Read</a><a class="btn" href="#/read/${last.book}/${last.ch}?tab=commentary">${icon("layers", "sm")}Commentary</a><button class="btn" data-act="picker-home">${icon("grid", "sm")}Go to</button></div>`;
+    const w = wordOfDay(lg);
+    const wordHtml = w ? `<a class="h-word" href="#/word/${esc(w.strong)}">
+        <div class="eyebrow">${lg.lang === "greek" ? "Greek" : "Hebrew"} word of the day</div>
+        <div class="h-lemma" lang="${lg.lang === "greek" ? "grc" : "he"}">${esc(w.lemma || w.w)}</div>
+        <div class="h-tr">${esc(w.tr)}<span class="dot"></span>${esc(w.strong)}</div>
+        <div class="h-gloss">${esc(w.gloss)}</div>
+        <div class="h-where">${esc(Refs.name(last.book))} ${last.ch}:${w.v}</div></a>` : "";
+    const docs = st.docs || [], top = docs[0], rest = docs.slice(1, 6);
+    const topHtml = top ? `<a class="h-study" href="${docHref(top.id)}">
+        <div class="eyebrow">Pick up your study</div>
+        <div class="h-st">${esc(docName(top))}</div>
+        ${top.subtitle ? `<div class="sub-l">${esc(top.subtitle)}</div>` : ""}
+        <div class="m">${dots([catBadge(top.source), top.passage && top.passage !== top.title ? `<span class="on">${esc(top.passage)}</span>` : "", top.sections ? plural(top.sections, "section") : "", esc(date(top.updated_at))])}</div></a>` : "";
+    const tiles = [["#new", "plus", "New study", "data-new"], ["#/books", "grid", "Books"], ["#/library", "layers", "Commentaries"], ["#/fg", "guide", "Field Guide"]]
+      .map(([h, ic, t, a]) => a ? `<button class="h-tile" ${a}>${icon(ic)}<span>${t}</span></button>` : `<a class="h-tile" href="${h}">${icon(ic)}<span>${t}</span></a>`).join("");
+    $r.innerHTML = `<div class="h-hello"><div class="h-date">${esc(now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))}</div><h1>${hello}</h1></div>
+      <div class="h-grid">
+        <div class="h-main">
+          <section class="h-card h-reading o1">${contHtml}</section>
+          ${topHtml ? `<section class="h-card o3">${topHtml}</section>` : `<section class="h-card o3"><div class="empty">No studies yet. <button class="linkish" data-new>Start one</button>.</div></section>`}
+          ${rest.length ? `<div class="o5"><div class="group-h"><h2 style="margin:0">Recent studies</h2><a href="#/notes">All</a></div><div class="list">${rest.map((d) => docItem(d)).join("")}</div></div>` : ""}
+        </div>
+        <aside class="h-side">
+          ${wordHtml ? `<section class="h-card o2">${wordHtml}</section>` : ""}
+          <div class="h-tiles o4">${tiles}</div>
+          ${nt.docs.length ? `<div class="o6"><div class="group-h"><h2 style="margin:0">Notes</h2><a href="#/notes?by=notes">All</a></div><div class="list">${nt.docs.map((d) => docItem(d)).join("")}</div></div>` : ""}
+          ${m.topics.length ? `<div class="o7"><div class="group-h"><h2 style="margin:0">Topics</h2><a href="#/notes?by=topics">All</a></div><div class="chips">${m.topics.slice(0, 12).map((t) => `<a class="chip" href="#/notes?${qs({ tag: t.tag })}">${esc(t.tag)}</a>`).join("")}</div></div>` : ""}
+        </aside>
+      </div>
+      <p class="attr row h-foot"><a href="/api/export.md">Export (Markdown)</a><span class="dot"></span><a href="/api/export.json">Backup (JSON)</a><span class="dot"></span><button class="linkish" data-keys style="font-size:inherit">Keyboard shortcuts</button><span class="dot"></span><button class="linkish" id="signout" style="font-size:inherit">Sign out</button></p>`;
+    $r.querySelectorAll("[data-new]").forEach((b) => (b.onclick = () => newStudy("")));
+    $r.querySelector("[data-act=picker-home]").onclick = () => openPicker(last.book, last.ch, false);
+    $r.querySelector("[data-keys]").onclick = openKeys;
+    document.getElementById("signout").onclick = async () => { await flushSave(); await api("/logout", { method: "POST" }).catch(() => {}); swPost({ type: "clear" }); forget("bn-kept-at"); forget("bn-bible-kept"); showLogin(); };
   }
 
   // ---------- studies library ----------
@@ -933,7 +980,7 @@
   async function chapterGridHtml(book, cur) {
     const d = await cached(`/book/${book}`).catch(() => ({ chapters: Refs.chapters(book), counts: {} }));
     let g = "";
-    for (let c = 1; c <= d.chapters; c++) g += `<a class="${c === cur ? "cur" : ""} ${d.counts[c] ? "has" : ""}" href="#/read/${book}/${c}">${c}</a>`;
+    for (let c = 1; c <= d.chapters; c++) g += `<a class="${c === cur ? "cur" : ""}" href="#/read/${book}/${c}">${c}</a>`;
     return `<div class="ch-grid">${g}</div>`;
   }
   async function openPicker(curBook, curCh, focus) {
