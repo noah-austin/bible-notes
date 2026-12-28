@@ -1818,14 +1818,20 @@
   // down, so the text has the whole screen. Scrolling up, reaching the end, or moving the
   // pointer to the left edge brings them back.
   let lastY = 0;
-  const calm = (on) => { document.body.classList.toggle("calm", !!on); if (!on) document.body.classList.remove("peek"); };
+  const wideRail = matchMedia("(min-width: 760px)");
+  const calm = (on) => { document.body.classList.toggle("calm", !!on); if (!on) document.body.classList.remove("peek", "up"); };
   window.addEventListener("scroll", () => {
     const y = scrollY, d = y - lastY;
     if (Math.abs(d) < 6) return;
     lastY = y;
     const reading = /^#\/read\//.test(location.hash) && !document.body.classList.contains("panel-open");
     const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
-    calm(reading && y > 80 && d > 0 && !atEnd);
+    const bc = document.body.classList;
+    if (!reading || y <= 80 || atEnd) return calm(false);
+    if (d > 0) { calm(true); bc.remove("up"); return; }
+    // Scrolling back up: on a phone the bars return. On a wide screen only the top bar does, over the text;
+    // the side rail stays away (it would push the text sideways) until the top of the page or the left edge.
+    if (wideRail.matches && bc.contains("calm")) bc.add("up"); else calm(false);
   }, { passive: true });
   // With a mouse or trackpad, the bars peek back over the text only when the pointer reaches the very edge of
   // the screen, and they lie on top of the text, so nothing moves under the pointer.
