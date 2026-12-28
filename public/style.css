@@ -775,4 +775,5 @@ html[data-theme="sepia"] { --woj: #9a2618; }
 .backpill:hover { color: var(--ink); }
 @media (min-width: 760px) { .backpill { bottom: 18px; } }
 body.calm .backpill { opacity: 0; transform: translateY(12px); pointer-events: none; }
+body.calm.peek .top, body.calm.peek .tabbar { transform: none; opacity: 1; pointer-events: auto; }
 @media (max-width: 759px) { body.panel-open .backpill { display: none; } }

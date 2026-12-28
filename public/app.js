@@ -1818,7 +1818,7 @@
   // down, so the text has the whole screen. Scrolling up, reaching the end, or moving the
   // pointer to the left edge brings them back.
   let lastY = 0;
-  const calm = (on) => document.body.classList.toggle("calm", !!on);
+  const calm = (on) => { document.body.classList.toggle("calm", !!on); if (!on) document.body.classList.remove("peek"); };
   window.addEventListener("scroll", () => {
     const y = scrollY, d = y - lastY;
     if (Math.abs(d) < 6) return;
@@ -1827,7 +1827,14 @@
     const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
     calm(reading && y > 80 && d > 0 && !atEnd);
   }, { passive: true });
-  document.addEventListener("mousemove", (e) => { if (e.clientX < 40 || e.clientY < 30) calm(false); }, { passive: true });
+  // With a mouse or trackpad, the bars peek back over the text only when the pointer reaches the very edge of
+  // the screen, and they lie on top of the text, so nothing moves under the pointer.
+  document.addEventListener("mousemove", (e) => {
+    const bc = document.body.classList;
+    if (!bc.contains("calm")) return bc.remove("peek");
+    if (e.clientX < 6 || e.clientY < 6) bc.add("peek");
+    else if (bc.contains("peek") && e.clientX > 110 && e.clientY > 70) bc.remove("peek");
+  }, { passive: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") calm(false); });
 
   applySettings();
