@@ -36,8 +36,13 @@
   translation "NASB1995": reading items, the NASB footnotes by verse, and word links), loaded into memory at start by
   `english.load`. Never commit NASB text to this public repo. It was loaded from Bible Gateway, one chapter per page, with
   PUT /api/bible/nasb/:book {chapters: {c: {items, notes, words}}}; items add ["s", text] for psalm titles. Word links for
-  the NASB are the BSB links carried over by matching words between the two translations (about 78% of content words).
+  the NASB are the BSB links carried over by matching words between the two translations (about 80% of content words).
   Chapters missing from the table fall back to the BSB in english/.
+  Verse and psalm-title text carry invisible marks (Unicode private use, see english.js): U+E000/E001 supplied words
+  (italics), U+E002/E003 words of Jesus (red letters), U+E004 a footnote place (n-th mark = notes[v][n]). /api/read keeps
+  them for the reader (`markup` in app.js); `english.verses` and anything quoted drop them. Reading settings toggle each.
+- Reading position: each chapter remembers its top verse (localStorage bn-pos). A jump that is not the next or previous
+  chapter keeps the place you left in bn-back, shown as "Back to ..." (key B); using it swaps the two places.
 - Field Guide connection (`fieldguide.js`): Darash reads the Evangelism repo's data files from raw.githubusercontent.com
   every 30 minutes and files Answers, Convictions, gospel paths and Reasons to Believe under the verses they cite.
   It is read-only; edit content in the Evangelism repo. Set `FIELD_GUIDE_URL` on Railway to the Field Guide's live

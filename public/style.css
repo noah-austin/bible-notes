@@ -751,3 +751,28 @@ main.wrap.home { max-width: 1040px; }
 .ch-meta .tr-l { color: var(--ink-3); font-weight: 650; }
 .vfn { list-style: none; padding: 0; margin: 0 0 10px; font-size: 0.82rem; color: var(--ink-2); }
 .vfn li { padding: 2px 0 2px 10px; border-left: 2px solid var(--gold-soft); margin: 3px 0; }
+
+/* NASB marks: words the translators supplied (italics), footnote letters, the words of Jesus. */
+.scripture i.ts { font-style: normal; }
+.t-ital .scripture i.ts { font-style: italic; }
+.scripture .fnm { display: none; }
+.t-fnm .scripture .fnm { display: inline; font-family: var(--sans); font-size: 0.58em; font-style: normal; font-weight: 600; color: var(--teal);
+  vertical-align: super; line-height: 0; padding: 0 1px 0 0; cursor: pointer; }
+:root { --woj: #a3271c; }
+html[data-theme="night"] { --woj: #f08a7c; }
+html[data-theme="sepia"] { --woj: #9a2618; }
+.t-red .scripture .woj { color: var(--woj); }
+.t-red .scripture .woj .w.on, .t-red .scripture .woj .w:hover { color: var(--woj); }
+.vfn li b { font-family: var(--sans); color: var(--teal); margin-right: 6px; font-weight: 700; }
+.bv { scroll-margin-top: 72px; }
+
+/* Back to the place you jumped from */
+.backpill { position: fixed; z-index: 25; left: calc(var(--rail) + 14px); bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom));
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px 8px 10px; border-radius: 999px;
+  background: var(--raised); color: var(--ink-2); border: 1px solid var(--rule-2); box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+  font-size: 0.85rem; transition: transform 0.3s ease, opacity 0.3s ease, left 0.3s ease; }
+.backpill b { color: var(--ink); font-weight: 600; }
+.backpill:hover { color: var(--ink); }
+@media (min-width: 760px) { .backpill { bottom: 18px; } }
+body.calm .backpill { opacity: 0; transform: translateY(12px); pointer-events: none; }
+@media (max-width: 759px) { body.panel-open .backpill { display: none; } }

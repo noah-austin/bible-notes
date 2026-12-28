@@ -31,8 +31,12 @@ function book(b) {
   return t;
 }
 const clean = (t) => String(t || "").replace(/\n{2,}/g, "\n").trim();
+// NASB text carries invisible marks (Unicode private use) for the reader: U+E000/U+E001 around words the
+// translators supplied (italics), U+E002/U+E003 around the words of Jesus, U+E004 where a footnote is marked
+// (the n-th mark in a verse, its psalm title first, is notes[v][n]). Plain text (quotes, previews) drops them.
+const plain = (t) => String(t || "").replace(/[\ue000-\ue004]/g, "");
 
-// Items for a chapter: ["h", heading], ["p"], ["v", n, text].
+// Items for the reader: ["h", heading], ["s", psalm title], ["p"], ["v", n, text], with the marks above.
 function chapter(b, c) {
   const it = items(b, c);
   return it ? it.map((x) => (x[0] === "v" ? ["v", x[1], clean(x[2])] : x)) : null;
@@ -40,7 +44,7 @@ function chapter(b, c) {
 
 // Text of one verse or a range in a chapter (for verse sheets, key verses, previews).
 function verses(b, c, vs, ve) {
-  const out = (items(b, c) || []).filter((x) => x[0] === "v" && x[1] >= vs && x[1] <= (ve || vs)).map((x) => clean(x[2]).replace(/\n/g, " "));
+  const out = (items(b, c) || []).filter((x) => x[0] === "v" && x[1] >= vs && x[1] <= (ve || vs)).map((x) => plain(clean(x[2])).replace(/\n/g, " "));
   return out.join(" ");
 }
 

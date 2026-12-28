@@ -148,12 +148,14 @@
   }
 
   // ---------- reading settings ----------
-  let SET = { theme: "auto", size: 1.14, inline: false, ...load("bn-set", {}) };
+  let SET = { theme: "auto", size: 1.14, inline: false, italic: true, fnm: true, red: false, ...load("bn-set", {}) };
   const darkQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
   function applySettings() {
     const t = SET.theme === "auto" ? (darkQ && darkQ.matches ? "night" : "paper") : SET.theme;
     document.documentElement.dataset.theme = t;
     document.documentElement.style.setProperty("--read-size", SET.size + "rem");
+    const cl = document.documentElement.classList;
+    cl.toggle("t-ital", SET.italic !== false); cl.toggle("t-fnm", SET.fnm !== false); cl.toggle("t-red", !!SET.red);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#fbf8f2";
     save("bn-set", SET);
@@ -389,7 +391,7 @@
         <div class="eyebrow">Continue reading</div>
         <div class="h-ref">${esc(last.label || Refs.name(last.book) + " " + last.ch)}</div>
         ${head ? `<div class="h-head">${esc(head[1])}</div>` : ""}
-        ${firstV ? `<p class="h-verse"><sup>${firstV[1]}</sup>${esc(firstV[2])}</p>` : ""}
+        ${firstV ? `<p class="h-verse"><sup>${firstV[1]}</sup>${esc(plainText(firstV[2]))}</p>` : ""}
         <div class="h-meta">${dots([here.length ? plural(here.length, "study", "studies") + " on this chapter" : "", rd && rd.fieldGuide && rd.fieldGuide.length ? plural(rd.fieldGuide.length, "Field Guide page") : ""].filter(Boolean))}</div>
       </a>
       <div class="h-acts"><a class="btn primary" href="#/read/${last.book}/${last.ch}">${icon("book", "sm")}Read</a><a class="btn" href="#/read/${last.book}/${last.ch}?tab=commentary">${icon("layers", "sm")}Commentary</a><button class="btn" data-act="picker-home">${icon("grid", "sm")}Go to</button></div>`;
@@ -950,7 +952,7 @@
   const KEYS = [
     ["Cmd K", "Go to a passage, or search"], ["/", "Search"], ["Left / Right", "Previous / next chapter"],
     ["Cmd E", "Switch the study between Read and Edit"], ["Cmd S", "Save now (it also saves as you type)"], ["Cmd \\", "Close or reopen the study"],
-    ["N", "New study"], ["C", "Commentary beside the text (again to close)"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
+    ["N", "New study"], ["B", "Back to the place you jumped from"], ["C", "Commentary beside the text (again to close)"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
     ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8 / 7", "Bullets, numbered list"], ["Tab / Shift Tab", "Nest a list item, or move it back out"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
   ];
   function openKeys() {
@@ -980,6 +982,7 @@
     }
     if (k === "c") { e.preventDefault(); if (DK.com && (comShown() || !DK.doc)) closeCom(); else if (DK.com) { DK.front = "com"; DK.hidden = false; deskClass(); } else openCom(); return; }
     if (k === "n") { e.preventDefault(); newStudy(RD ? `${RD.name} ${RD.ch}` : ""); return; }
+    if (k === "b" && RD) { const b = backSpot(RD.book, RD.ch); if (b) { e.preventDefault(); location.hash = `#/read/${b.book}/${b.ch}`; } return; }
     if (e.key === "?") { e.preventDefault(); openKeys(); return; }
     if (/^[1-4]$/.test(e.key)) { const t = $tabs.querySelectorAll("a")[+e.key - 1]; if (t) { e.preventDefault(); location.hash = t.getAttribute("href"); } }
   });
@@ -1066,6 +1069,9 @@
         <div class="set-row"><span>Text size</span><div class="sizes"><button data-sz="-1" style="font-size:0.9rem">A</button><button data-sz="1" style="font-size:1.25rem">A</button></div></div>
         <div class="set-row"><span>Theme</span><div class="themes">${[["auto", "linear-gradient(135deg,#fbf8f2 50%,#121417 50%)"], ["paper", "#fbf8f2"], ["sepia", "#f3ead7"], ["night", "#121417"]].map(([t, bg]) => `<button data-th="${t}" class="${SET.theme === t ? "on" : ""}" style="background:${bg}" aria-label="${t}" title="${t === "auto" ? "Match the phone" : t}"></button>`).join("")}</div></div>
         <div class="set-row"><span>Show study sections under verses</span><input type="checkbox" id="inl" ${SET.inline ? "checked" : ""} style="width:22px;height:22px"></div>
+        <div class="set-row"><span>Words the translators added in italics</span><input type="checkbox" id="s-ital" ${SET.italic !== false ? "checked" : ""} style="width:22px;height:22px"></div>
+        <div class="set-row"><span>Footnote letters in the text</span><input type="checkbox" id="s-fnm" ${SET.fnm !== false ? "checked" : ""} style="width:22px;height:22px"></div>
+        <div class="set-row"><span>Words of Jesus in red</span><input type="checkbox" id="s-red" ${SET.red ? "checked" : ""} style="width:22px;height:22px"></div>
         <p class="faint small">A small gold mark by a verse number means a section of one of your studies starts there. Tap a word for its Greek or Hebrew; tap a verse number for your notebook and commentary.</p>
         ${SW ? `<div class="set-row off-row"><span>Offline<span class="faint small" id="offst">${load("bn-bible-kept", 0) ? "The whole Bible text is on this device." : "Your studies, notes and the chapters you open are kept on this device."}</span></span><button class="btn" id="keepbible">${load("bn-bible-kept", 0) ? "Update" : "Download the Bible"}</button></div>` : ""}
         <p><button class="linkish small" id="keys">Keyboard shortcuts</button></p></div>`, { short: true });
@@ -1086,6 +1092,7 @@
         SET.size = sizes[i]; applySettings();
       }));
       $p.querySelectorAll("[data-th]").forEach((b) => (b.onclick = () => { SET.theme = b.dataset.th; applySettings(); draw(); }));
+      [["#s-ital", "italic"], ["#s-fnm", "fnm"], ["#s-red", "red"]].forEach(([id, k]) => ($p.querySelector(id).onchange = (e) => { SET[k] = e.target.checked; applySettings(); }));
       $p.querySelector("#inl").onchange = (e) => { SET.inline = e.target.checked; applySettings(); if (RD && /^#\/read\//.test(location.hash)) redrawRead(); };
     };
     draw();
@@ -1093,9 +1100,25 @@
 
   // ---------- reading ----------
   const WORD_RE = /[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*/gu;
-  function wordsHtml(text) {
+  // Marks in NASB text (see english.js): supplied words, the words of Jesus, footnote places.
+  const plainText = (t) => String(t || "").replace(/[\ue000-\ue004]/g, "");
+  let FN = null; // footnote letters while a chapter is drawn: { n, at: { verse: ["a", ...] } }
+  const fnLetter = (i) => (i >= 26 ? fnLetter(Math.floor(i / 26) - 1) : "") + String.fromCharCode(97 + (i % 26));
+  function markup(s, v) {
+    return esc(s).replace(/\n/g, "<br>").replace(/[\ue000-\ue004]/g, (m) => {
+      if (m === "\ue000") return '<i class="ts">';
+      if (m === "\ue002") return '<span class="woj">';
+      if (m === "\ue001") return "</i>";
+      if (m === "\ue003") return "</span>";
+      if (!FN) return "";
+      const L = fnLetter(FN.n++);
+      (FN.at[v] = FN.at[v] || []).push(L);
+      return `<sup class="fnm" data-fn="${v}">${L}</sup>`;
+    });
+  }
+  function wordsHtml(text, v) {
     let out = "", last = 0;
-    const brk = (s) => esc(s).replace(/\n/g, "<br>");
+    const brk = (s) => markup(s, v);
     for (const m of text.matchAll(WORD_RE)) { out += brk(text.slice(last, m.index)) + `<span class="w">${esc(m[0])}</span>`; last = m.index + m[0].length; }
     return out + brk(text.slice(last));
   }
@@ -1118,17 +1141,19 @@
       if (inline && pending.length) html += `<div class="inline-notes">${pending.join("")}</div>`;
       para = []; pending = [];
     };
-    for (const it of rd.items) {
+    FN = { n: 0, at: {} };
+    for (const [i, it] of rd.items.entries()) {
       if (it[0] === "h") { flush(); html += `<h3 class="bh">${esc(it[1])}</h3>`; continue; }
-      if (it[0] === "s") { flush(); html += `<p class="bs">${esc(it[1])}</p>`; continue; }
+      if (it[0] === "s") { flush(); const nv = rd.items.slice(i).find((x) => x[0] === "v"); html += `<p class="bs">${markup(it[1], nv ? nv[1] : 1)}</p>`; continue; }
       if (it[0] === "p") { flush(); continue; }
       const v = it[1], st = D.starts[v] || [], f = fgC[v] || 0;
       const marks = (st.length ? `<span class="nm" data-doc="${st[0].doc}" data-anchor="${esc(st[0].anchor)}" title="${esc(st.map((x) => x.heading || x.title).join("; "))}">${icon("note", "xs")}${st.length > 1 ? st.length : ""}</span>` : "")
         + (f ? `<span class="nm fg" title="Field Guide pages">${icon("guide", "xs")}${f > 1 ? f : ""}</span>` : "");
-      para.push(`<span class="bv${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn${marks ? " has" : ""}">${v}${marks}</sup>${wordsHtml(it[2])}</span>`);
+      para.push(`<span class="bv${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn${marks ? " has" : ""}">${v}${marks}</sup>${wordsHtml(it[2], v)}</span>`);
       for (const x of st) pending.push(`<a class="note-mini" href="${docHref(x.doc, x.anchor)}" data-doc="${x.doc}" data-anchor="${esc(x.anchor)}"><span class="on">${rd.ch}:${v}${x.ve ? "-" + x.ve : ""}</span><b>${esc(x.heading || x.title)}</b><span class="sn">${esc(x.title)}</span></a>`);
     }
     flush();
+    rd.fnAt = FN.at; FN = null;
     return `<div class="scripture" id="scripture">${html}</div>`;
   }
   function redrawRead() {
@@ -1183,6 +1208,45 @@
     return esc(t || "").replace(/&lt;(\/?)(b|i)&gt;/g, "<$1$2>").split(/\n+/).map((p) => `<p>${p}</p>`).join("");
   }
 
+  // ---------- reading position and the way back ----------
+  // Each chapter remembers the verse at the top of the screen, so you come back to where you were.
+  const posOf = (b, c) => (load("bn-pos", {})[b + ":" + c] || 0);
+  function savePos() {
+    if (!RD || !new RegExp(`^#/read/${RD.book}/${RD.ch}(\\?|$)`).test(location.hash) || /tab=/.test(location.hash)) return;
+    // The first verse that starts at or below the reading line (where a restored verse is placed: .bv scroll-margin-top).
+    const el = [...document.querySelectorAll("#scripture .bv")].find((x) => { const r = x.getClientRects()[0]; return r && r.top >= 68; });
+    if (!el) return;
+    const v = scrollY < 60 ? 0 : +el.dataset.v, k = RD.book + ":" + RD.ch, pos = load("bn-pos", {});
+    if (pos[k] === v) return;
+    delete pos[k]; if (v) pos[k] = v;
+    const keys = Object.keys(pos); if (keys.length > 300) delete pos[keys[0]];
+    save("bn-pos", pos);
+    const l = lastRead(); if (l && l.book === RD.book && l.ch === RD.ch) save("bn-last", { ...l, v });
+  }
+  let posT = 0;
+  window.addEventListener("scroll", () => { clearTimeout(posT); posT = setTimeout(savePos, 250); }, { passive: true });
+  // "Back to Matthew 10:16": when you jump somewhere (the picker, a cross-reference, a link), the place
+  // you left is kept. Turning to the next or previous chapter keeps it; using Back swaps the two places.
+  const spotName = (x) => `${Refs.name(x.book)} ${x.ch}${x.v > 1 ? ":" + x.v : ""}`;
+  function noteJump(book, ch) {
+    const was = lastRead();
+    if (!was || (was.book === book && was.ch === ch)) return;
+    const lastOf = (b) => Refs.chapters(b);
+    const near = (was.book === book && Math.abs(was.ch - ch) === 1)
+      || (was.book + 1 === book && ch === 1 && was.ch === lastOf(was.book)) || (was.book - 1 === book && was.ch === 1 && ch === lastOf(book));
+    const back = load("bn-back", null);
+    if (back && back.book === book && back.ch === ch) save("bn-back", { book: was.book, ch: was.ch, v: posOf(was.book, was.ch) });
+    else if (!near) save("bn-back", { book: was.book, ch: was.ch, v: posOf(was.book, was.ch) });
+  }
+  function backSpot(book, ch) {
+    const b = load("bn-back", null);
+    return b && !(b.book === book && b.ch === ch) ? { ...b, v: posOf(b.book, b.ch) } : null;
+  }
+  function backPill(book, ch) {
+    const b = backSpot(book, ch);
+    return b ? `<a class="backpill" href="#/read/${b.book}/${b.ch}" title="Back (B)">${icon("left", "sm")}<span>Back to <b>${esc(spotName(b))}</b></span></a>` : "";
+  }
+
   async function viewChapter(book, ch, params) {
     const mode = params.get("tab") || "read";
     const focus = +params.get("v") || 0;
@@ -1200,7 +1264,8 @@
       mode === "study" ? langChapter(book, ch) : null,
     ]);
     RD = { ...rd, book, ch, name };
-    save("bn-last", { book, ch, label });
+    noteJump(book, ch);
+    save("bn-last", { ...(lastRead() || {}), book, ch, label, v: posOf(book, ch) });
     const chapters = Refs.chapters(book);
     const prev = ch > 1 ? [book, ch - 1] : book > 1 ? [book - 1, Refs.chapters(book - 1)] : null;
     const next = ch < chapters ? [book, ch + 1] : book < 66 ? [book + 1, 1] : null;
@@ -1210,7 +1275,7 @@
     const modes = [["read", "Text"], ["study", isHeb(book) ? "Hebrew" : "Greek"], ["commentary", "Commentary"], ["notes", "Notebook", nNotes + nFg]];
     let body = "";
     const isNasb = /NASB/.test(rd.translation.short);
-    if (mode === "read") body = scriptureHtml(rd, focus) + (isNasb
+    if (mode === "read") body = scriptureHtml(RD, focus) + (isNasb
       ? `<p class="attr">Scripture taken from the New American Standard Bible&reg; (NASB), Copyright &copy; 1960, 1962, 1963, 1968, 1971, 1972, 1973, 1975, 1977, 1995 by The Lockman Foundation. Used by permission. www.lockman.org. Word links matched from the BSB translation tables (public domain).</p>`
       : `<p class="attr">Text: ${esc(rd.translation.name)} (public domain). <a href="${gateway(label)}" target="_blank" rel="noopener">Read ${esc(label)} in the NASB 1995</a>. Word links from the BSB translation tables (public domain).</p>`);
     else if (mode === "commentary") {
@@ -1240,7 +1305,8 @@
       <div class="uline" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
       ${body}
       <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
-      ${prev ? `<a class="edge-nav p" href="${href(prev)}" aria-label="Previous chapter">${icon("left")}</a>` : ""}${next ? `<a class="edge-nav n" href="${href(next)}" aria-label="Next chapter">${icon("right")}</a>` : ""}`;
+      ${prev ? `<a class="edge-nav p" href="${href(prev)}" aria-label="Previous chapter">${icon("left")}</a>` : ""}${next ? `<a class="edge-nav n" href="${href(next)}" aria-label="Next chapter">${icon("right")}</a>` : ""}
+      ${backPill(book, ch)}`;
     if (mode === "read") bindScripture();
     if (DK.com) drawCom().then(() => focus && comTo(focus));
     if (mode === "notes") document.getElementById("newhere").onclick = () => newStudy(label);
@@ -1254,6 +1320,8 @@
       $app.querySelectorAll(".wd").forEach((b) => (b.onclick = () => openWord(book, ch, +b.dataset.v, { w: +b.dataset.w })));
       $app.querySelectorAll(".il-verse .vn").forEach((b) => (b.onclick = () => openVerse(book, ch, +b.dataset.v)));
     }
+    // Back where you left off in this chapter (unless a verse was asked for).
+    if (!focus && mode === "read") { const pv = posOf(book, ch); const el = pv > 1 && document.getElementById("v" + pv); if (el) el.scrollIntoView({ block: "start" }); }
     if (focus && mode !== "commentary") {
       const el = document.getElementById("v" + focus);
       if (el) setTimeout(() => { el.scrollIntoView({ block: "center" }); if (mode === "read" && params.get("open") !== "0") openVerse(book, ch, focus); }, 60);
@@ -1362,8 +1430,9 @@
     }).catch(() => ({ tsk: null, list: [] })) : Promise.resolve({ tsk: null, list: [] });
     // The verse, with the translation's own footnotes on it (NASB: "Lit waters of rest", "Or ...").
     const fns = (RD && RD.book === book && RD.ch === ch && RD.notes && RD.notes[v]) || [];
+    const fnL = (RD && RD.book === book && RD.ch === ch && RD.fnAt && RD.fnAt[v]) || [];
     const verseText = async () => { const t = await textP; return (t && t.text ? `<p class="pv">${esc(t.text)}<span class="tr">${esc(t.translation || "BSB")}</span></p>` : "")
-      + (fns.length ? `<ul class="vfn">${fns.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""); };
+      + (fns.length ? `<ul class="vfn">${fns.map((n, i) => `<li>${fnL[i] ? `<b>${fnL[i]}</b>` : ""}${esc(n)}</li>`).join("")}</ul>` : ""); };
     let cur = tab;
     const show = async (t, opts = {}) => {
       cur = t;
