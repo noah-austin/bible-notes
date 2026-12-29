@@ -1554,7 +1554,7 @@
       },
       xref: async () => {
         const { tsk } = await comP;
-        return tsk ? `<div class="xrefs">${tsk.entries.map((e) => xrefHtml(e.body, book)).join("")}</div><p class="attr">Treasury of Scripture Knowledge (public domain).</p>`
+        return tsk ? `<div class="xrefs">${tsk.entries.map((e) => xrefHtml(e.body, book, e.chapter)).join("")}</div><p class="attr">Treasury of Scripture Knowledge (public domain).</p>`
           : `<div class="empty">No cross-references yet. Import the Treasury of Scripture Knowledge from the <a href="#/library">library</a>.</div>`;
       },
       orig: async () => {
@@ -1642,18 +1642,24 @@
   }
 
   // Treasury of Scripture Knowledge text -> tappable references. Bare "4:18" means the current book.
-  function xrefHtml(text, book) {
-    let cur = book;
+  // TSK lines: a key word ("whosoever.") then its references. "1:12" is another chapter of the same book,
+  // a bare "15" or "5,6" is a verse of the same chapter, and "Mt 9:13" names its book (which carries on).
+  const TSK_AB = { Le: 3, De: 5, Jud: 7, Es: 17, Ec: 21, So: 22 }; // TSK abbreviations the reference parser reads differently
+  function xrefHtml(text, book, ch) {
     return String(text || "").split(/\n+/).map((line) => {
       line = line.trim();
       if (!line) return "";
       if (!/\d/.test(line)) return `<div class="xr-key">${esc(line.replace(/\.$/, ""))}</div>`;
+      let cur = book; // each line starts back in the verse's own book; a named book carries on along the line
       const links = line.split(/\s*;\s*/).map((tok) => {
-        let r = Refs.extract(tok)[0];
-        if (r) cur = r.book;
-        else { const m = tok.match(/^(\d{1,3}):(\d{1,3})(?:[-,](\d{1,3}))?/); if (m) r = { book: cur, ch: +m[1], vs: +m[2], ve: m[3] ? +m[3] : null }; }
-        if (!r || !r.ch || r.ch > Refs.chapters(r.book)) return "";
-        return `<a class="chip ref" href="#/read/${r.book}/${r.ch}?v=${r.vs || ""}">${esc(Refs.format(r))}</a>`;
+        let b = cur, c, rest;
+        const named = tok.match(/^(.*?[A-Za-z].*?)\s+(\d{1,3}):(.+)$/);
+        if (named) { const r = TSK_AB[named[1]] ? { book: TSK_AB[named[1]] } : Refs.extract(named[1] + " " + named[2] + ":1")[0]; if (!r) return ""; b = cur = r.book; c = +named[2]; rest = named[3]; }
+        else { const m = tok.match(/^(\d{1,3}):(.+)$/); if (m) { c = +m[1]; rest = m[2]; } else if (ch && /^\d/.test(tok) && cur === book) { c = ch; rest = tok; } else return ""; }
+        const vs = parseInt(rest, 10);
+        if (!c || !vs || c > Refs.chapters(b)) return "";
+        const label = `${Refs.name(b)} ${c}:${rest.replace(/\s+/g, "").replace(/,/g, ", ")}`;
+        return `<a class="chip ref" href="#/read/${b}/${c}?v=${vs}">${esc(label)}</a>`;
       }).join("");
       return links ? `<div class="chips xr">${links}</div>` : "";
     }).join("");
