@@ -1543,7 +1543,7 @@
         const { list } = await comP;
         if (!list.length) return `<div class="empty">No commentary on this verse yet. <a href="#/library">Import some</a>.</div>`;
         return list.map((c, i) => `<details class="com" ${(o.open ? c.slug === o.open : i === 0) ? "open" : ""} data-slug="${esc(c.slug)}">
-            <summary><span><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${esc([c.author, c.tradition].filter(Boolean).join(", "))}</span></span></summary>
+            <summary><span><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${c.kind ? `<b>${esc(c.kind)}</b> · ` : ""}${esc([c.author, c.tradition].filter(Boolean).join(", "))}</span></span></summary>
             ${c.entries.map((e) => comEntry(e)).join("")}</details>`).join("");
       },
       compare: async () => {
@@ -1554,8 +1554,13 @@
       },
       xref: async () => {
         const { tsk } = await comP;
-        return tsk ? `<div class="xrefs">${tsk.entries.map((e) => xrefHtml(e.body, book, e.chapter)).join("")}</div><p class="attr">Treasury of Scripture Knowledge (public domain).</p>`
-          : `<div class="empty">No cross-references yet. Import the Treasury of Scripture Knowledge from the <a href="#/library">library</a>.</div>`;
+        if (!tsk) return `<div class="empty">No cross-references yet. Import the Treasury of Scripture Knowledge from the <a href="#/library">library</a>.</div>`;
+        const kjv = await cached(`/kjv/${book}/${ch}/${v}`).then((r) => r.text).catch(() => "");
+        const keys = [];
+        const groups = tsk.entries.map((e) => xrefHtml(e.body, book, e.chapter, kjv, keys)).join("");
+        return `<p class="xr-help">Each heading is a word or phrase from this verse. Under it are other verses that use the same word or speak to the same idea. Tap one to read it.</p>`
+          + (kjv ? `<div class="xr-kjv"><span class="lbl">King James wording</span>${markKeys(kjv, keys)}<div class="small muted">These references were made for the King James Version, so the headings follow its words.</div></div>` : "")
+          + `<div class="xrefs">${groups}</div><p class="attr">Treasury of Scripture Knowledge (public domain).</p>`;
       },
       orig: async () => {
         const L = await langChapter(book, ch);
@@ -1645,11 +1650,37 @@
   // TSK lines: a key word ("whosoever.") then its references. "1:12" is another chapter of the same book,
   // a bare "15" or "5,6" is a verse of the same chapter, and "Mt 9:13" names its book (which carries on).
   const TSK_AB = { Le: 3, De: 5, Jud: 7, Es: 17, Ec: 21, So: 22 }; // TSK abbreviations the reference parser reads differently
-  function xrefHtml(text, book, ch) {
+  // Where a TSK key word sits in the KJV verse: the key and the few words after it, up to a punctuation mark.
+  const keyRe = (k) => new RegExp("\\b" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+") + "\\b", "i");
+  function keyInContext(key, kjv) {
+    const m = kjv && key && kjv.match(keyRe(key));
+    if (!m) return null;
+    let tail = kjv.slice(m.index + m[0].length).split(/[.,;:!?]/)[0];
+    const words = tail.trim().split(/\s+/).filter(Boolean);
+    tail = words.slice(0, 5).join(" ") + (words.length > 5 ? " ..." : "");
+    return { word: m[0], tail };
+  }
+  function markKeys(kjv, keys) {
+    let h = esc(kjv);
+    [...new Set(keys)].sort((a, b) => b.length - a.length).forEach((k) => {
+      const re = keyRe(esc(k));
+      h = h.replace(re, (w) => (/<mark>/.test(w) ? w : `<mark>${w}</mark>`));
+    });
+    return h;
+  }
+  function xrefHtml(text, book, ch, kjv, keys) {
     return String(text || "").split(/\n+/).map((line) => {
       line = line.trim();
       if (!line) return "";
-      if (!/\d/.test(line)) return `<div class="xr-key">${esc(line.replace(/\.$/, ""))}</div>`;
+      if (!/\d/.test(line)) {
+        // "again. or, from above." = the key word, then the KJV margin's other way to translate it
+        const [k, alt] = line.replace(/\.$/, "").split(/\.?\s+or,\s+/);
+        const key = k.replace(/\.$/, "").trim();
+        if (keys) keys.push(key);
+        const c = keyInContext(key, kjv);
+        const head = c ? `<b>${esc(c.word)}</b>${c.tail ? " " + esc(c.tail) : ""}` : `<b>${esc(key)}</b>`;
+        return `<div class="xr-key">"${head}"${alt ? `<span class="xr-alt">or, "${esc(alt)}"</span>` : ""}</div>`;
+      }
       let cur = book; // each line starts back in the verse's own book; a named book carries on along the line
       const links = line.split(/\s*;\s*/).map((tok) => {
         let b = cur, c, rest;
@@ -1670,7 +1701,7 @@
     const linkRef = (s) => Refs.linkify(s, (all, r) => `<a class="ref" href="#/read/${r.book}/${r.ch}${r.vs ? "?v=" + r.vs : ""}">${all}</a>`);
     return String(t || "").split(/\n\s*\n|\n(?=[IVX]+\.\s|\d+\.\s)/).map((p) => p.trim()).filter(Boolean)
       .map((p) => (/^\|.*\|$/.test(p.split("\n")[0]) && p.split("\n").every((l) => /^\|.*\|$/.test(l.trim())) ? comTable(p, linkRef)
-        : `<p>${linkRef(esc(p)).replace(/\n/g, "<br>")}</p>`)).join("");
+        : `<p>${linkRef(esc(p)).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>")}</p>`)).join(""); // **word** = a lead word (Robertson, Utley)
   }
   // A table in the notes is kept as "| a | b |" rows; the first row is its heading row.
   function comTable(p, linkRef) {
@@ -1692,10 +1723,11 @@
   }
   function comGroups(list, opts = {}) {
     return list.map((c, i) => `<details class="com" ${opts.openAll || (opts.openFirst && i === 0) ? "open" : ""}>
-      <summary><span><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${esc([c.author, c.tradition].filter(Boolean).join(", "))}</span></span><span class="faint tiny">${plural(c.entries.length, "entry", "entries")}</span></summary>
+      <summary><span><span class="nm">${esc(c.short || c.title)}</span><span class="tg">${c.kind ? `<b>${esc(c.kind)}</b> · ` : ""}${esc([c.author, c.tradition].filter(Boolean).join(", "))}</span></span><span class="faint tiny">${plural(c.entries.length, "entry", "entries")}</span></summary>
       ${c.entries.map((e) => comEntry(e)).join("")}</details>`).join("");
   }
 
+  const kindHtml = (c) => (c.kind ? `<div class="kind"><span class="kind-k">${esc(c.kind)}</span>${c.about ? ` ${esc(c.about)}` : ""}</div>` : "");
   async function viewLibrary() {
     chrome("read", { left: backBtn("#/books"), mid: "Commentaries" });
     const d = await api("/library");
@@ -1707,6 +1739,7 @@
     const rows = d.catalog.map((c) => {
       const h = have[c.slug], inLib = h && h.entries;
       return `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div>
+        ${kindHtml(c)}
         <div class="m">${dots([esc(c.author), esc(c.year), `<span class="k">${esc(c.tradition)}</span>`])}</div>
         <div class="m">${inLib ? `In your library: ${h.books} books, ${h.entries.toLocaleString()} entries` : "Not imported"}</div></div>
         <div class="row" style="gap:6px;flex-wrap:nowrap">${inLib ? `<button class="btn" data-del="${esc(c.slug)}" ${running ? "disabled" : ""}>Remove</button>` : ""}<button class="btn ${inLib ? "" : "primary"}" data-imp="${esc(c.slug)}" ${running ? "disabled" : ""}>${inLib ? "Update" : "Import"}</button></div></div></div>`;
@@ -1715,7 +1748,7 @@
     $app.innerHTML = `<h1>Commentaries</h1>
       <p class="muted small">Each verse's study panel shows what these say, side by side. Importing a whole-Bible commentary takes a few minutes; you can keep reading meanwhile.</p>
       ${jobHtml}<h2>Free commentaries</h2><div class="list">${rows}</div>
-      <h2>Your own</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div><div class="m">${dots([esc(c.author), `${c.books} books, ${c.entries.toLocaleString()} entries`])}</div></div><button class="btn" data-del="${esc(c.slug)}" data-own="1" ${running ? "disabled" : ""}>Remove</button></div></div>`).join("")}</div>`
+      <h2>Your own</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div>${kindHtml(c)}<div class="m">${dots([esc(c.author), esc(c.year), `${c.books} books, ${c.entries.toLocaleString()} entries`])}</div></div><button class="btn" data-del="${esc(c.slug)}" data-own="1" ${running ? "disabled" : ""}>Remove</button></div></div>`).join("")}</div>`
         : `<p class="muted small">Commentaries you own (MacArthur, Bible Knowledge Commentary and others) can be added from PDFs or photos. They stay private in your database.</p>`}
       <p class="attr">Free commentaries come from the Free Use Bible API (bible.helloao.org), which publishes public-domain and openly licensed works.</p>`;
     $app.querySelectorAll("[data-imp]").forEach((b) => (b.onclick = async () => {

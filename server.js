@@ -121,6 +121,14 @@ app.get("/api/text/:book/:ch", (req, res) => {
   const b = +req.params.book, c = +req.params.ch, vs = +req.query.v || 0, ve = +req.query.ve || 0;
   res.json({ translation: english.which(b, c).short, text: vs ? english.verses(b, c, vs, ve) : "" });
 });
+// The King James wording of one verse (public domain). The cross-references (TSK) were made for the KJV,
+// so their key words ("when", "that whosoever") are KJV words; the verse panel shows them in context.
+let KJV = null;
+app.get("/api/kjv/:book/:ch/:v", (req, res) => {
+  if (!KJV) KJV = JSON.parse(require("zlib").gunzipSync(require("fs").readFileSync(require("path").join(__dirname, "english", "kjv.json.gz"))));
+  const t = ((KJV[+req.params.book] || {})[+req.params.ch] || {})[+req.params.v];
+  t ? res.json({ text: t }) : res.status(404).json({ error: "Not found." });
+});
 // Load a licensed translation, one book at a time: { chapters: { chapter: { items, notes, words } } }.
 // The text goes only into the database; reading it needs a signed-in session or the API token.
 app.put("/api/bible/nasb/:book", wrap(async (req, res) => {
@@ -237,7 +245,7 @@ app.get("/api/commentary/:book/:ch", wrap(async (req, res) => {
 // Library: what is loaded and what can be imported from the Free Use Bible API.
 app.get("/api/library", wrap(async (req, res) => {
   const have = await db.commentaries();
-  res.json({ commentaries: have, catalog: importer.CATALOG.map(({ source, sections, ...c }) => c), job: importer.status() });
+  res.json({ commentaries: have, catalog: importer.CATALOG.map(({ source, sections, ...c }) => ({ ...c, kind: (db.KINDS[c.slug] || [])[0] || "", about: (db.KINDS[c.slug] || [])[1] || "" })), job: importer.status() });
 }));
 app.post("/api/library/import/:slug", (req, res) => {
   const r = importer.start(req.params.slug);

@@ -26,6 +26,8 @@ async function migrate() {
       sort      integer NOT NULL DEFAULT 100,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+    ALTER TABLE commentaries ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT '';
+    ALTER TABLE commentaries ADD COLUMN IF NOT EXISTS about text NOT NULL DEFAULT '';
     CREATE TABLE IF NOT EXISTS commentary_entries (
       id            serial PRIMARY KEY,
       commentary_id integer NOT NULL REFERENCES commentaries(id) ON DELETE CASCADE,
@@ -57,6 +59,8 @@ async function migrate() {
       PRIMARY KEY (translation, book, chapter)
     );
   `);
+  for (const [slug, [kind, about]] of Object.entries(KINDS))
+    await pool.query("UPDATE commentaries SET kind = $2, about = $3 WHERE slug = $1 AND (kind <> $2 OR about <> $3)", [slug, kind, about]);
 }
 
 async function bibleRows(tr) {
@@ -109,11 +113,29 @@ async function saveCompare(book, ch, vs, hash, result, model) {
 const STRUCTURAL = /^(overview|word-study|homework|greek|hebrew|discussion|sermon-on-the-mount|i-am|advent|precept-.*|lesson-.*)$/;
 
 // ---- Commentary library ----
+// What kind of work each commentary is, and what it shows, for the library and the Commentary tab:
+// slug -> [kind, about]. Filled in on startup for commentaries already loaded.
+const KINDS = {
+  tsk: ["Cross-references", "Lists of other verses that share a word or idea with each verse. No commentary of its own."],
+  tyndale: ["Study notes", "Short notes like the ones at the foot of a study Bible page: background, meaning and key terms."],
+  constable: ["Verse-by-verse commentary", "In-depth explanation of each passage, with outlines, background, word notes and the main views on hard verses."],
+  "matthew-henry": ["Devotional commentary", "Explains a few verses at a time and draws out lessons for life. Comments on sections, not single verses."],
+  jfb: ["Verse-by-verse commentary", "Brief notes on each verse: what it means, with some word and background notes."],
+  barnes: ["Verse-by-verse commentary", "Clear explanations of each verse and phrase for ordinary readers. New Testament only."],
+  "keil-delitzsch": ["Technical commentary", "Detailed, scholarly notes on the Hebrew text. Old Testament only."],
+  gill: ["Verse-by-verse commentary", "Long notes on each verse, drawing heavily on Jewish writings."],
+  clarke: ["Verse-by-verse commentary", "Notes on each verse, strong on history and language."],
+  calvin: ["Expository commentary", "Calvin's explanation of a passage, a few verses at a time. Not every book."],
+  robertson: ["Greek word notes", "Takes the key Greek words of each verse and explains their meaning, tense and grammar in plain English. New Testament only."],
+  vincent: ["Greek word notes", "Explains the meaning and background of key Greek words, verse by verse. New Testament only."],
+  utley: ["Study guide commentary", "Modern evangelical notes, phrase by phrase: word meanings, how translations differ, special topics and discussion questions."],
+};
+
 // Each commentary is a book (e.g. Matthew Henry); entries are filed by book, chapter and verse range.
 // vs NULL = an introduction or note on the whole chapter. chapter_end lets an entry span chapters.
 async function commentaries() {
   const { rows } = await pool.query(
-    `SELECT c.slug, c.title, c.author, c.short, c.tradition, c.year, c.license, c.sort,
+    `SELECT c.slug, c.title, c.author, c.short, c.tradition, c.year, c.license, c.sort, c.kind, c.about,
             count(e.id)::int AS entries, count(DISTINCT e.book)::int AS books
      FROM commentaries c LEFT JOIN commentary_entries e ON e.commentary_id = c.id
      GROUP BY c.id ORDER BY c.sort, c.title`);
@@ -122,11 +144,12 @@ async function commentaries() {
 
 async function upsertCommentary(m) {
   const { rows } = await pool.query(
-    `INSERT INTO commentaries (slug, title, author, short, tradition, year, license, sort)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-     ON CONFLICT (slug) DO UPDATE SET title=$2, author=$3, short=$4, tradition=$5, year=$6, license=$7, sort=$8
+    `INSERT INTO commentaries (slug, title, author, short, tradition, year, license, sort, kind, about)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+     ON CONFLICT (slug) DO UPDATE SET title=$2, author=$3, short=$4, tradition=$5, year=$6, license=$7, sort=$8, kind=$9, about=$10
      RETURNING id, slug`,
-    [m.slug, m.title, m.author || "", m.short || "", m.tradition || "", m.year || "", m.license || "", +m.sort || 100]);
+    [m.slug, m.title, m.author || "", m.short || "", m.tradition || "", m.year || "", m.license || "", +m.sort || 100,
+     m.kind || (KINDS[m.slug] || [])[0] || "", m.about || (KINDS[m.slug] || [])[1] || ""]);
   return rows[0];
 }
 
@@ -168,14 +191,14 @@ async function commentaryFor(book, ch, vs, ve) {
     cond += " AND (e.vs IS NULL OR (e.vs <= $4 AND coalesce(e.ve, e.vs) >= $3))";
   }
   const { rows } = await pool.query(
-    `SELECT c.slug, c.title, c.author, c.short, c.tradition, c.sort, e.id, e.chapter, e.vs, e.ve, e.chapter_end, e.heading, e.body
+    `SELECT c.slug, c.title, c.author, c.short, c.tradition, c.kind, c.sort, e.id, e.chapter, e.vs, e.ve, e.chapter_end, e.heading, e.body
      FROM commentary_entries e JOIN commentaries c ON c.id = e.commentary_id
      WHERE ${cond}
      ORDER BY c.sort, c.title, e.chapter, e.vs NULLS FIRST, e.id`, params);
   const out = [];
   for (const r of rows) {
     let g = out[out.length - 1];
-    if (!g || g.slug !== r.slug) out.push((g = { slug: r.slug, title: r.title, author: r.author, short: r.short, tradition: r.tradition, entries: [] }));
+    if (!g || g.slug !== r.slug) out.push((g = { slug: r.slug, title: r.title, author: r.author, short: r.short, tradition: r.tradition, kind: r.kind, entries: [] }));
     g.entries.push({ id: r.id, chapter: r.chapter, vs: r.vs, ve: r.ve, chapter_end: r.chapter_end, heading: r.heading, body: r.body });
   }
   return out;
@@ -210,4 +233,4 @@ async function deleteCommentary(slug) {
 }
 
 
-module.exports = { pool, tx, migrate, bibleRows, saveBibleBook, STRUCTURAL, getCompare, saveCompare, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary };
+module.exports = { KINDS, pool, tx, migrate, bibleRows, saveBibleBook, STRUCTURAL, getCompare, saveCompare, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary };
