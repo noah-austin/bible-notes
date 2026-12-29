@@ -1727,7 +1727,7 @@
       ${c.entries.map((e) => comEntry(e)).join("")}</details>`).join("");
   }
 
-  const kindHtml = (c) => (c.kind ? `<div class="kind"><span class="kind-k">${esc(c.kind)}</span>${c.about ? ` ${esc(c.about)}` : ""}</div>` : "");
+  const kindHtml = (c) => (c.kind ? `<div class="ckind"><span class="ckind-k">${esc(c.kind)}</span>${c.about ? ` ${esc(c.about)}` : ""}</div>` : "");
   async function viewLibrary() {
     chrome("read", { left: backBtn("#/books"), mid: "Commentaries" });
     const d = await api("/library");
@@ -1748,7 +1748,7 @@
     $app.innerHTML = `<h1>Commentaries</h1>
       <p class="muted small">Each verse's study panel shows what these say, side by side. Importing a whole-Bible commentary takes a few minutes; you can keep reading meanwhile.</p>
       ${jobHtml}<h2>Free commentaries</h2><div class="list">${rows}</div>
-      <h2>Your own</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div>${kindHtml(c)}<div class="m">${dots([esc(c.author), esc(c.year), `${c.books} books, ${c.entries.toLocaleString()} entries`])}</div></div><button class="btn" data-del="${esc(c.slug)}" data-own="1" ${running ? "disabled" : ""}>Remove</button></div></div>`).join("")}</div>`
+      <h2>Added by hand</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div>${kindHtml(c)}<div class="m">${dots([esc(c.author), esc(c.year), `${c.books} books, ${c.entries.toLocaleString()} entries`])}</div></div><button class="btn" data-del="${esc(c.slug)}" data-own="1" ${running ? "disabled" : ""}>Remove</button></div></div>`).join("")}</div>`
         : `<p class="muted small">Commentaries you own (MacArthur, Bible Knowledge Commentary and others) can be added from PDFs or photos. They stay private in your database.</p>`}
       <p class="attr">Free commentaries come from the Free Use Bible API (bible.helloao.org), which publishes public-domain and openly licensed works.</p>`;
     $app.querySelectorAll("[data-imp]").forEach((b) => (b.onclick = async () => {

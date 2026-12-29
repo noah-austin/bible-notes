@@ -808,8 +808,8 @@ body.calm.up .top, body.calm.up .backpill { transform: none; opacity: 1; pointer
 .wlex summary::-webkit-details-marker { display: none; }
 .wlex .lexdef { margin-top: 8px; font-size: 0.86rem; }
 /* What kind of commentary each one is (library) */
-.kind { font-size: 0.86rem; color: var(--ink-2); margin: 3px 0 2px; line-height: 1.4; }
-.kind-k { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; color: var(--teal); background: var(--teal-soft); border-radius: 6px; padding: 1px 7px; margin-right: 4px; }
+.ckind { font-size: 0.86rem; color: var(--ink-2); margin: 3px 0 2px; line-height: 1.4; }
+.ckind-k { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; color: var(--teal); background: var(--teal-soft); border-radius: 6px; padding: 1px 7px; margin-right: 4px; }
 /* Cross-references: what the headings mean */
 .xr-help { font-size: 0.86rem; color: var(--ink-2); margin: 4px 0 10px; line-height: 1.45; }
 .xr-kjv { background: var(--raised); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-family: var(--serif, Georgia, serif); font-size: 0.95rem; line-height: 1.55; }
