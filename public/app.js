@@ -1703,18 +1703,27 @@
       return `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div>
         <div class="m">${dots([esc(c.author), esc(c.year), `<span class="k">${esc(c.tradition)}</span>`])}</div>
         <div class="m">${inLib ? `In your library: ${h.books} books, ${h.entries.toLocaleString()} entries` : "Not imported"}</div></div>
-        <button class="btn ${inLib ? "" : "primary"}" data-imp="${esc(c.slug)}" ${running ? "disabled" : ""}>${inLib ? "Update" : "Import"}</button></div></div>`;
+        <div class="row" style="gap:6px;flex-wrap:nowrap">${inLib ? `<button class="btn" data-del="${esc(c.slug)}" ${running ? "disabled" : ""}>Remove</button>` : ""}<button class="btn ${inLib ? "" : "primary"}" data-imp="${esc(c.slug)}" ${running ? "disabled" : ""}>${inLib ? "Update" : "Import"}</button></div></div></div>`;
     }).join("");
     const own = d.commentaries.filter((c) => !d.catalog.some((x) => x.slug === c.slug));
     $app.innerHTML = `<h1>Commentaries</h1>
       <p class="muted small">Each verse's study panel shows what these say, side by side. Importing a whole-Bible commentary takes a few minutes; you can keep reading meanwhile.</p>
       ${jobHtml}<h2>Free commentaries</h2><div class="list">${rows}</div>
-      <h2>Your own</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="t">${esc(c.title)}</div><div class="m">${dots([esc(c.author), `${c.books} books, ${c.entries} entries`])}</div></div>`).join("")}</div>`
+      <h2>Your own</h2>${own.length ? `<div class="list">${own.map((c) => `<div class="item"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><div class="t">${esc(c.title)}</div><div class="m">${dots([esc(c.author), `${c.books} books, ${c.entries.toLocaleString()} entries`])}</div></div><button class="btn" data-del="${esc(c.slug)}" data-own="1" ${running ? "disabled" : ""}>Remove</button></div></div>`).join("")}</div>`
         : `<p class="muted small">Commentaries you own (MacArthur, Bible Knowledge Commentary and others) can be added from PDFs or photos. They stay private in your database.</p>`}
       <p class="attr">Free commentaries come from the Free Use Bible API (bible.helloao.org), which publishes public-domain and openly licensed works.</p>`;
     $app.querySelectorAll("[data-imp]").forEach((b) => (b.onclick = async () => {
       b.disabled = true;
       try { await api("/library/import/" + b.dataset.imp, { method: "POST" }); toast("Import started"); } catch (e) { toast(e.message); }
+      cache.clear();
+      viewLibrary();
+    }));
+    $app.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+      const c = d.commentaries.find((x) => x.slug === b.dataset.del);
+      const again = b.dataset.own ? "It was loaded by hand, so getting it back means loading it again with Claude." : "You can import it again later.";
+      if (!confirm(`Remove ${c ? c.title : "this commentary"} from your library? ${again}`)) return;
+      b.disabled = true;
+      try { await api("/commentaries/" + b.dataset.del, { method: "DELETE" }); toast("Removed"); } catch (e) { toast(e.message); }
       cache.clear();
       viewLibrary();
     }));
