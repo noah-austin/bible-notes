@@ -79,3 +79,4 @@
   Painting (`paintHl`) wraps text pieces in `mark.hl`; included in /api/export.json.
 - Verse marks: gold = study (opens beside), plum = quick note (opens in the text under its verse: `toggleQn`, edit/save/delete
   there), teal = Field Guide. On scroll only the side rail (phone: tab bar) hides; the top bar stays, with the chapter tabs (`.ch-tabs`) stuck under it. With the commentary open, a verse number still opens the verse panel (and scrolls the commentary).
+- Don't use route() to refresh: it rebuilds the page. Pane and note actions update in place: refreshChapter() for new marks, history.replaceState to change the address, openDesk/openSide directly on wide screens. Wrap anything that changes the Bible column's width in keepPlace(fn) so the verse being read stays put.

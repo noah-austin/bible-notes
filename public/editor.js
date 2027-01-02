@@ -163,10 +163,13 @@
     try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) { /* Safari makes divs: fine */ }
     let saved = null;
     const inside = (n) => n && (n === el || el.contains(n));
-    document.addEventListener("selectionchange", () => {
+    // One listener for the page; it lets go by itself once this editor is taken off the page.
+    const onSel = () => {
+      if (!el.isConnected) return document.removeEventListener("selectionchange", onSel);
       const s = getSelection();
       if (s.rangeCount && inside(s.anchorNode)) saved = s.getRangeAt(0).cloneRange();
-    });
+    };
+    document.addEventListener("selectionchange", onSel);
     const changed = () => opts.onChange && opts.onChange();
 
     const blockOf = (n) => {
@@ -224,6 +227,12 @@
           if (on && !/^(Application|Apply|Pray)\b/i.test(p.textContent.trim())) {
             p.insertAdjacentHTML("afterbegin", "<b>Application:</b> ");
           }
+          // Turning the box off takes away the label it added.
+          const lab = p.firstElementChild;
+          if (!on && lab && lab.tagName === "B" && p.firstChild === lab && /^Application:$/.test(lab.textContent.trim())) {
+            lab.remove();
+            if (p.firstChild && p.firstChild.nodeType === 3) p.firstChild.data = p.firstChild.data.replace(/^\s+/, "");
+          }
         }
         changed(); return;
       }
@@ -231,7 +240,11 @@
       if (now && now.tagName.toLowerCase() === want && kind !== "p") document.execCommand("formatBlock", false, "p");
       else document.execCommand("formatBlock", false, want);
       const after = current();
-      if (after && after.classList) after.classList.remove("app");
+      if (after && after.classList && after.classList.contains("app")) {
+        after.classList.remove("app");
+        const lab = after.firstElementChild;
+        if (lab && lab.tagName === "B" && after.firstChild === lab && /^Application:$/.test(lab.textContent.trim())) { lab.remove(); if (after.firstChild && after.firstChild.nodeType === 3) after.firstChild.data = after.firstChild.data.replace(/^\s+/, ""); }
+      }
       changed();
     }
 

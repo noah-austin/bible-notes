@@ -188,6 +188,8 @@
 
   // ---------- panel ----------
   let onPanelClose = null;
+  // Is the panel a side column (not a sheet over the text)?
+  const wide3Panel = () => { const r = $panel.getBoundingClientRect(); return r.height > innerHeight * 0.8; };
   function openPanel(html, opts = {}) {
     if (onPanelClose) { const f = onPanelClose; onPanelClose = null; f(); }
     $panel.className = "panel" + (opts.short ? " short" : "") + ($panel.hidden ? "" : " show");
@@ -196,14 +198,14 @@
       $panel.hidden = false; $scrim.hidden = false;
       requestAnimationFrame(() => requestAnimationFrame(() => { $panel.classList.add("show"); $scrim.classList.add("show"); }));
     }
-    document.body.classList.add("panel-open");
+    keepPlace(() => document.body.classList.add("panel-open"));
     onPanelClose = opts.onClose || null;
     return $panel;
   }
   function closePanel() {
     if ($panel.hidden) return;
     $panel.classList.remove("show"); $scrim.classList.remove("show");
-    document.body.classList.remove("panel-open");
+    keepPlace(() => document.body.classList.remove("panel-open"));
     setTimeout(() => { if (!$panel.classList.contains("show")) { $panel.hidden = true; $scrim.hidden = true; $panel.innerHTML = ""; } }, 280);
     if (onPanelClose) { const f = onPanelClose; onPanelClose = null; f(); }
   }
@@ -487,11 +489,13 @@
   async function newStudy(passage, kind) {
     try {
       // A study already open (with something in it) moves beside the new one, to read while you write.
-      if (wide() && DK.doc && !DK.side) { collect(); if (DK.doc.title.trim() || DK.doc.body.trim()) DK.pendingSide = DK.id; }
+      if (wide() && DK.doc && !DK.side) { collect(); if (DK.doc.title.trim() || DK.doc.body.trim()) { DK.pendingSide = DK.id; DK.wasCom = DK.com; } }
       const d = await api("/docs", { method: "POST", body: { kind: kind || "study", title: "", passage: passage || "", body: "" }, any: true });
       META = null;
-      location.hash = `#/doc/${d.id}?edit=1`;
-    } catch (e) { if (e.message !== "signed out") toast("Could not start a study: " + e.message); }
+      // On a wide screen the Bible stays as it is; the study opens beside it without going through the address.
+      if (wide() && RD && document.getElementById("scripture")) await openDesk(d.id, { edit: true });
+      else location.hash = `#/doc/${d.id}?edit=1`;
+    } catch (e) { DK.pendingSide = 0; if (e.message !== "signed out") toast("Could not start a study: " + e.message); }
   }
 
   // ---------- the study desk ----------
@@ -516,7 +520,25 @@
   // so the passage picker and the chapter arrows still move the commentary along.
   DK.nobible = !!load("bn-nobible", false);
   const sideBySide = () => document.body.classList.contains("three");
+  // Keep the verse being read at the same spot on screen across a change of layout (a pane or panel
+  // opening, the side rail hiding): the text column changes width, so the same scrollY shows other verses.
+  function keepPlace(fn) {
+    const sc = document.getElementById("scripture");
+    const seen = (x) => { const r = x && x.getClientRects()[0]; return r && r.top >= 60 && r.top < innerHeight - 40 ? x : null; };
+    const el = sc && (seen(sc.querySelector(".bv.sel")) || [...sc.querySelectorAll(".bv")].find((x) => { const r = x.getClientRects()[0]; return r && r.top >= 100; }));
+    const y0 = el ? el.getClientRects()[0].top : 0;
+    const out = fn();
+    const r = el && el.getClientRects()[0];
+    if (r && Math.abs(r.top - y0) > 1) window.scrollBy(0, r.top - y0);
+    return out;
+  }
   function deskClass() {
+    const wasNb = document.body.classList.contains("nobible");
+    if (!wasNb) savePos();
+    keepPlace(deskClass0);
+    if (wasNb && !document.body.classList.contains("nobible") && RD) { const pv = posOf(RD.book, RD.ch); const el = pv > 1 && document.getElementById("v" + pv); if (el) el.scrollIntoView({ block: "start" }); }
+  }
+  function deskClass0() {
     if (!DK.doc && DK.front === "doc") DK.front = "com";
     if (!DK.com && DK.front === "com") DK.front = "doc";
     const both = !!DK.doc && DK.com, any = !!DK.doc || DK.com;
@@ -551,7 +573,10 @@
   // Tabs that flip between the study and the commentary when both are open but not side by side.
   const nbBtn = () => { const on = document.body.classList.contains("nobible");
     return `<button class="icon-btn dk-nb${on ? " on" : ""}" data-dk="nobible" aria-label="${on ? "Show" : "Hide"} the Bible" title="${on ? "Show the Bible (H)" : "Hide the Bible, for reading from a printed one (H)"}">${icon("book")}<span class="lbl">Bible</span></button>`; };
+  // Closing the last pane turns "hide the Bible" off, so the next pane opened doesn't make the Bible vanish.
+  function nobibleOff() { DK.nobible = false; forget("bn-nobible"); }
   function toggleBible() {
+    if (!RD || !(DK.doc || DK.com)) return;
     DK.nobible = !DK.nobible;
     if (DK.nobible) save("bn-nobible", 1); else forget("bn-nobible");
     deskClass();
@@ -559,6 +584,7 @@
   }
   // With the Bible hidden, a verse reference in a pane opens the verse in a panel instead of moving the
   // (hidden) Bible, which would also move the commentary away from the chapter being studied.
+  $panel.addEventListener("click", (e) => { const a = e.target.closest("a[href^='#/read/']"); if (a) nbVerse(e, a); });
   function nbVerse(e, a) {
     if (!document.body.classList.contains("nobible")) return false;
     const m = /^#\/read\/(\d+)\/(\d+)\?(?:.*&)?v=(\d+)/.exec(a.getAttribute("href"));
@@ -593,22 +619,33 @@
     return false;
   }
   async function openDesk(id, o = {}) {
+    const my = DK.seq = (DK.seq || 0) + 1;
+    let keep = false;
+    if (DK.doc && DK.id !== id) { closePanel(); document.querySelectorAll(".toast.sticky").forEach((t) => t.remove()); }
     if (DK.doc && DK.id !== id && !(await dropIfEmpty())) { await flushSave(); clearTimeout(DK.retry); }
     if (!DK.doc || DK.id !== id || o.reload) {
-      const d = await api("/docs/" + id, { any: true });
+      let d;
+      try { d = await api("/docs/" + id, { any: true }); }
+      catch (err) { if (DK.doc && DK.id !== id && !$desk.firstChild) { DK.doc = null; DK.id = 0; deskClass(); } throw err; }
+      if (my !== DK.seq) return; // another study was asked for meanwhile
       DK.doc = d; DK.id = id; DK.dirty = false; DK.edit = !!o.edit;
       DK.front = "doc";
       // Changes this device couldn't save last time come back, and are saved now.
       const dr = load("bn-draft-" + id, null);
       if (dr && DRAFT_KEYS.some((k) => JSON.stringify(dr[k]) !== JSON.stringify(d[k]))) {
         DRAFT_KEYS.forEach((k) => (d[k] = dr[k]));
+        if (dr.base) d.updated_at = dr.base; // save against what the draft was written on, so a newer copy is a conflict
         DK.dirty = true; DK.edit = true;
         setTimeout(() => { toast("Restored changes that hadn't been saved"); saveDoc(); }, 50);
       } else if (dr) forget("bn-draft-" + id);
-    } else { collect(); if (o.edit != null && o.edit !== DK.edit) DK.edit = !!o.edit; }
+    } else { collect(); if (o.edit != null && o.edit !== DK.edit) DK.edit = !!o.edit; else keep = !!$desk.firstChild; }
     DK.hidden = false; DK.front = "doc";
     save("bn-desk", { id });
-    drawDesk();
+    // The same study can't also be the one beside it.
+    if (DK.side && DK.side.id === id) { DK.side = null; forget("bn-side"); delete $cp.dataset.side; if (DK.com) drawCom(); }
+    const m = /^#\/doc\/(\d+)/.exec(location.hash);
+    if (m && +m[1] !== id) history.replaceState(null, "", "#/doc/" + id);
+    if (!keep) drawDesk();
     deskClass();
     if (o.anchor) scrollDeskTo(o.anchor);
     if (DK.pendingSide) { const sid = DK.pendingSide; DK.pendingSide = 0; if (sid !== id) openSide(sid).catch(() => {}); }
@@ -619,12 +656,19 @@
     if (!dropped) await flushSave();
     if (!dropped && DK.dirty) toast("Not saved yet. Kept on this device; it comes back when you open it.");
     clearTimeout(DK.retry);
-    if (DK.id && !dropped) save("bn-desk-last", { id: DK.id });
-    DK.doc = null; DK.id = 0; DK.ed = null; DK.edit = false;
+    if (DK.id && !dropped && DK.deleted !== DK.id) save("bn-desk-last", { id: DK.id });
+    DK.deleted = 0;
+    DK.doc = null; DK.id = 0; DK.ed = null; DK.edit = false; DK.dirty = false;
     forget("bn-desk");
     $desk.innerHTML = "";
+    if (/^#\/doc\//.test(location.hash)) {
+      if (RD) history.replaceState(null, "", `#/read/${RD.book}/${RD.ch}`); // same page, new address: nothing to redraw
+      else location.hash = "#/notes";
+    }
+    // A new study closed empty: the study that was moved beside it comes back to be written in.
+    if (dropped && DK.side) { const sid = DK.side.id; DK.side = null; forget("bn-side"); delete $cp.dataset.side; if (!DK.wasCom) { DK.com = false; forget("bn-com"); $cp.innerHTML = ""; } else drawCom(); return openDesk(sid).catch(() => deskClass()); }
+    if (!DK.com) nobibleOff();
     deskClass();
-    if (/^#\/doc\//.test(location.hash)) location.hash = RD ? `#/read/${RD.book}/${RD.ch}` : "#/notes";
   }
 
   const TOOLS = [["h2", "Section", "Cmd Opt 1"], ["h3", "Sub-heading", "Cmd Opt 3"], ["p", "Text", "Cmd Opt 0"], ["list", "Bullets", "Cmd Shift 8"], ["olist", "Numbers", "Cmd Shift 7"],
@@ -730,7 +774,7 @@
   }
   window.addEventListener("online", () => { if (DK.dirty) saveDoc(); flushDrafts().catch(() => {}); });
   // A save that the server refused because another device saved first: keep this device's text if asked.
-  function conflict() {
+  function conflict(id = DK.id) {
     document.querySelectorAll(".toast").forEach((t) => t.remove());
     const t = document.createElement("div");
     t.className = "toast sticky";
@@ -740,6 +784,7 @@
       const k = e.target.dataset && e.target.dataset.k;
       if (!k) return;
       t.remove();
+      if (DK.id !== id) return;
       if (k === "mine") { DK.force = true; DK.dirty = true; saveDoc(); }
       else { forget("bn-draft-" + DK.id); DK.dirty = false; await openDesk(DK.id, { reload: true }); }
     };
@@ -776,7 +821,7 @@
         // The draft stays on this device either way.
         if (DK.id !== id) return;
         DK.dirty = true; status("Not saved");
-        if (e.status === 409) return conflict();
+        if (e.status === 409) return conflict(id);
         if (e.message === "signed out") return;
         if (e.offline || !navigator.onLine) { status("Offline: kept on this device"); return; } // sent when back online
         toast("Not saved yet. Kept on this device; trying again.");
@@ -833,7 +878,7 @@
     $p.querySelectorAll("[data-a]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); closePanel(); DK.hidden = false; deskClass(); scrollDeskTo(a.dataset.a); }));
   }
   function openDeskMore() {
-    const d = DK.doc;
+    const d = DK.doc, id = DK.id;
     const $p = openPanel(panelHead(esc(docName(d))) + `<div class="pb"><div class="list">
         <button class="item row-item menu" data-m="side"><div class="t">Open another study beside this one</div></button>
         <button class="item row-item menu" data-m="kind"><div class="t">${d.kind === "note" ? "Make this a study" : "Make this a single note"}</div></button>
@@ -842,6 +887,7 @@
         <p class="faint small" style="margin-top:14px">Created ${esc(date(d.created_at))}. Updated ${esc(date(d.updated_at))}.</p></div>`, { short: true });
     $p.querySelector('[data-m="side"]').onclick = () => pickSide();
     $p.querySelector('[data-m="kind"]').onclick = async () => {
+      if (DK.id !== id) return closePanel();
       collect();
       await flushSave();
       d.kindNext = d.kind === "note" ? "study" : "note";
@@ -850,11 +896,15 @@
       closePanel(); drawDesk();
     };
     $p.querySelector('[data-m="del"]').onclick = async () => {
+      if (DK.id !== id) return closePanel();
       if (!confirm(`Delete "${docName(d)}"? This cannot be undone.`)) return;
-      await api("/docs/" + DK.id, { method: "DELETE", any: true });
-      DK.dirty = false; forget("bn-draft-" + DK.id); closePanel(); META = null;
+      clearTimeout(DK.timer); DK.dirty = false; // no autosave racing the delete
+      try { await api("/docs/" + id, { method: "DELETE", any: true }); } catch (err) { return toast("Could not delete: " + err.message); }
+      forget("bn-draft-" + id); closePanel(); META = null;
+      DK.deleted = id;
       await closeDesk(); toast("Deleted");
       if (/^#\/(notes|search|)$/.test(location.hash) || location.hash === "#/") route();
+      else refreshChapter().catch(() => {});
     };
   }
 
@@ -865,7 +915,7 @@
       if (k === "read") setMode(false);
       if (k === "edit") setMode(true);
       if (k === "close") closeDesk();
-      if (k === "com") { if (!DK.com) openCom(); else if (sideBySide() && wide()) closeCom(); else { DK.front = "com"; deskClass(); } }
+      if (k === "com") { if (!DK.com) openCom(); else if (DK.side) comInstead(); else if (sideBySide() && wide()) closeCom(); else { DK.front = "com"; deskClass(); } }
       if (k === "nobible") toggleBible();
       if (k === "front-com") { collect(); if (DK.dirty) saveDoc(); DK.front = "com"; deskClass(); }
       if (k === "min") { DK.hidden = true; deskClass(); }
@@ -901,8 +951,17 @@
   // The left one moves the edge between the Bible and the commentary; the right one, between the commentary
   // and the study. Shares are kept as fractions of the screen beside the side bar.
   const F3 = { c: 1 / 3, d: 1 / 3, n: 0.5, ...load("bn-three", {}) };
-  const setF3 = () => { const r = document.documentElement.style; r.setProperty("--f3c", F3.c.toFixed(4)); r.setProperty("--f3d", F3.d.toFixed(4)); r.setProperty("--f3n", F3.n.toFixed(4)); };
+  const setF3 = () => {
+    // Keep the columns usable on this screen (after a rotation or a smaller window): Bible 380px, panes 260px at least.
+    const avail = Math.max(1, window.innerWidth - 84), minP = 260 / avail, minB = 380 / avail;
+    if (minB + 2 * minP <= 1) {
+      F3.c = Math.max(minP, F3.c); F3.d = Math.max(minP, F3.d);
+      const over = F3.c + F3.d - (1 - minB);
+      if (over > 0) { const k = (1 - minB - 2 * minP) / (F3.c + F3.d - 2 * minP); F3.c = minP + (F3.c - minP) * k; F3.d = minP + (F3.d - minP) * k; }
+    }
+    const r = document.documentElement.style; r.setProperty("--f3c", F3.c.toFixed(4)); r.setProperty("--f3d", F3.d.toFixed(4)); r.setProperty("--f3n", F3.n.toFixed(4)); };
   setF3();
+  window.addEventListener("resize", () => { clearTimeout(setF3.t); setF3.t = setTimeout(setF3, 150); });
   for (const id of ["sp3a", "sp3b"]) {
     const el = document.createElement("div");
     el.className = "sp3"; el.id = id; el.title = "Drag to resize";
@@ -941,6 +1000,8 @@
   // A pane of commentary on the chapter you are reading. It follows you from chapter to chapter, and tapping a
   // verse scrolls it to that verse. It can sit next to an open study (see deskClass).
   DK.com = false; DK.front = "doc"; DK.comSlug = load("bn-com-slug", "");
+  // The second study beside gives way to the commentary.
+  function comInstead() { DK.side = null; forget("bn-side"); delete $cp.dataset.side; DK.front = "com"; DK.hidden = false; drawCom(); deskClass(); }
   function openCom() {
     collect();
     if (DK.dirty) saveDoc();
@@ -952,7 +1013,8 @@
   function closeCom() {
     forget("bn-com"); forget("bn-side");
     DK.com = false; DK.side = null; DK.front = "doc";
-    $cp.innerHTML = ""; delete $cp.dataset.ch;
+    $cp.innerHTML = ""; delete $cp.dataset.ch; delete $cp.dataset.side;
+    if (!DK.doc) nobibleOff();
     deskClass();
   }
   async function drawCom() {
@@ -974,7 +1036,7 @@
     const sameCh = $cp.dataset.ch === rd.book + ":" + rd.ch && keep;
     if (!sameCh) $cp.innerHTML = head() + `<div class="dk-body" id="cpbody"><p class="faint small">Loading...</p></div>`;
     const data = await cached(`/commentary/${rd.book}/${rd.ch}`).catch(() => ({ commentaries: [] }));
-    if (!DK.com || RD !== rd) return;
+    if (!DK.com || DK.side || RD !== rd) return;
     const list = data.commentaries.filter((c) => c.slug !== "tsk" && c.entries.length);
     const pick = list.find((c) => c.slug === DK.comSlug) || list[0];
     const chips = list.length > 1 ? `<div class="dk-tools">${list.map((c) => `<button data-dk="comsel" data-slug="${esc(c.slug)}" class="${c === pick ? "on" : ""}">${esc(c.short || c.title)}</button>`).join("")}</div>` : "";
@@ -991,11 +1053,13 @@
   // The commentary pane can hold an older study to read while writing the open one. It takes the commentary's
   // place in every layout (three columns, tabs, Bible hidden). Swap makes it the one you write in.
   DK.side = null;
-  async function openSide(id, anchor) {
+  async function openSide(id, anchor, o = {}) {
     if (DK.doc && DK.id === id) return;
+    const my = DK.sseq = (DK.sseq || 0) + 1;
     const d = await api("/docs/" + id, { any: true });
+    if (my !== DK.sseq || (o.restore && !DK.com) || (DK.doc && DK.id === id)) return; // closed or replaced meanwhile
     collect(); if (DK.dirty) saveDoc();
-    DK.side = d; DK.com = true; DK.front = "com"; DK.hidden = false;
+    DK.side = d; DK.com = true; if (!o.restore) DK.front = "com"; DK.hidden = false;
     save("bn-com", 1); save("bn-side", { id });
     delete $cp.dataset.side;
     drawSide();
@@ -1030,17 +1094,19 @@
   }
   async function swapSide() {
     const a = DK.side, bId = DK.id;
+    if (!a) return;
     DK.side = null; delete $cp.dataset.side;
     await openDesk(a.id);
     const back = () => { forget("bn-side"); drawCom(); deskClass(); };
     if (bId) await openSide(bId).catch(back); else back();
+    DK.front = "doc"; deskClass();
   }
   $cp.addEventListener("click", (e) => {
     const b = e.target.closest("[data-dk]");
     if (b) {
       const k = b.dataset.dk;
       if (k === "swap") { swapSide().catch((er) => toast(er.message)); return; }
-      if (k === "tocom") { DK.side = null; forget("bn-side"); delete $cp.dataset.side; drawCom(); deskClass(); return; }
+      if (k === "tocom") { comInstead(); return; }
       if (k === "close") closeCom();
       if (k === "nobible") toggleBible();
       if (k === "min") { DK.hidden = true; deskClass(); }
@@ -1067,7 +1133,17 @@
 
   async function viewDoc(id, params) {
     const anchor = params.get("at") || "";
+    const my = SEQ, onScreen = RD && document.getElementById("scripture") ? { book: RD.book, ch: RD.ch } : null;
     await openDesk(id, { anchor, edit: params.get("edit") === "1" ? true : undefined });
+    if (my !== SEQ) return; // the reader moved on while the study loaded
+    // The chapter on screen is covered by the study (and no particular section was asked for): leave the Bible as it is.
+    const covers = (x) => onScreen && x.book === onScreen.book && x.ch <= onScreen.ch && (x.ch2 || x.ch) >= onScreen.ch;
+    const refs = DK.doc ? Doc.file(DK.doc).filter((x) => x.main) : [];
+    if (onScreen && RD && RD.book === onScreen.book && RD.ch === onScreen.ch && (anchor ? refs.some((x) => x.anchor === anchor && covers(x)) : refs.some(covers))) {
+      const a = anchor && refs.find((x) => x.anchor === anchor && covers(x) && x.vs);
+      if (a && a.ch === onScreen.ch) { const el = document.getElementById("v" + a.vs); if (el) el.scrollIntoView({ block: "start" }); }
+      return;
+    }
     const r = deskRef(anchor);
     const l = lastRead();
     const b = r ? r.book : l ? l.book : 43, c = r ? r.ch : l ? l.ch : 1;
@@ -1087,6 +1163,7 @@
       <p class="faint small">On the iPad, Cmd is the Command key on the Magic Keyboard; on Windows use Ctrl.</p></div>`, { short: true });
   }
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     const typing = e.target.closest && e.target.closest("input, textarea, select, [contenteditable='true']");
     if (mod && !e.altKey && !e.shiftKey && k === "k") { e.preventDefault(); openPicker(RD ? RD.book : 0, RD ? RD.ch : 0, true); return; }
@@ -1107,7 +1184,7 @@
       if (a) { e.preventDefault(); location.hash = a.getAttribute("href"); }
       return;
     }
-    if (k === "c") { e.preventDefault(); if (DK.com && (comShown() || !DK.doc)) closeCom(); else if (DK.com) { DK.front = "com"; DK.hidden = false; deskClass(); } else openCom(); return; }
+    if (k === "c") { e.preventDefault(); if (DK.side) comInstead(); else if (DK.com && (comShown() || !DK.doc)) closeCom(); else if (DK.com) { DK.front = "com"; DK.hidden = false; deskClass(); } else openCom(); return; }
     if (k === "h" && (DK.doc || DK.com) && wide()) { e.preventDefault(); toggleBible(); return; }
     if (k === "n") { e.preventDefault(); newStudy(RD ? `${RD.name} ${RD.ch}` : ""); return; }
     if (k === "b" && RD) { const b = backSpot(RD.book, RD.ch); if (b) { e.preventDefault(); location.hash = `#/read/${b.book}/${b.ch}`; } return; }
@@ -1129,7 +1206,12 @@
     return `<div class="ch-grid">${g}</div>`;
   }
   async function openPicker(curBook, curCh, focus) {
-    await meta().catch(() => {});
+    // Keys typed while the book list loads go into the box once it's there.
+    let early = "";
+    const grab = (e) => { if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) { early += e.key; e.preventDefault(); e.stopImmediatePropagation(); } };
+    document.addEventListener("keydown", grab, true);
+    try { await meta(); } catch (e) { /* offline: the box still works */ }
+    document.removeEventListener("keydown", grab, true);
     const $p = openPanel(panelHead("Go to") + `<div class="pb"><form id="goto" class="searchbar" style="margin-top:4px">${icon("search", "sm")}<input type="search" id="gotoq" placeholder="Rom 8, Jn 3:16, or a topic" autocomplete="off" enterkeyhint="go"></form><div id="pkhint"></div><div id="pk"></div></div>`);
     const $pk = $p.querySelector("#pk");
     // Every book shows at once, like a Bible's contents page. Tapping a book opens its chapters
@@ -1174,7 +1256,9 @@
         : `<button class="pk-go" type="submit" form="goto">${icon("search", "sm")}<span>Search your notebook and the Field Guide for <b>${esc(v)}</b></span><kbd>Enter</kbd></button>`;
     };
     if (curBook) showBook(curBook, false);
-    if (focus || wide()) setTimeout(() => $p.querySelector("#gotoq").focus(), 40);
+    const $q = $p.querySelector("#gotoq");
+    if (early) { $q.value = early; $q.dispatchEvent(new Event("input")); }
+    if (focus || wide() || early) { $q.focus(); setTimeout(() => document.activeElement !== $q && $q.focus(), 40); }
   }
   async function viewBooks() {
     chrome("read", { mid: "Books" });
@@ -1260,7 +1344,7 @@
       .sort((a, b) => (+(a.at.split(":")[1] || "0").split("-")[0]) - (+(b.at.split(":")[1] || "0").split("-")[0]));
     const cur = (d) => (DK.id === d.id && DK.doc ? "cur" : "");
     let html = covering.length ? `<div class="ch-studies">${studies.map((d) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${cur(d)}">${icon("note", "sm")}<span><b>${esc(docName(d))}</b><span class="faint">${catBadge(d.source)}${d.sections ? plural(d.sections, "section") + " here" : "Covers this chapter"}</span></span>${icon("right", "sm")}</a>`).join("")}
-      ${notes.length ? `<div class="ch-notes"><div class="cn-h">${plural(notes.length, "note")}</div>${notes.map((d, i) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${cur(d)}"${i >= 4 ? " hidden" : ""}><span class="cn-at">${esc(d.at ? d.at.split(":")[1] : "All")}</span><span class="cn-t">${d.title ? `<b>${esc(d.title)}</b> <span class="faint">${esc(d.preview || "")}</span>` : `<span class="plain">${esc(d.preview || "")}</span>`}</span></a>`).join("")}${notes.length > 4 ? `<button class="cn-more" data-cnmore>Show all ${notes.length}</button>` : ""}</div>` : ""}</div>` : "";
+      ${notes.length ? `<div class="ch-notes"><div class="cn-h">${plural(notes.length, "note")}</div>${notes.map((d, i) => `<a href="${docHref(d.id)}" data-doc="${d.id}"${d.at && /:\d/.test(d.at) ? ` data-qv="${parseInt(d.at.split(":")[1], 10)}"` : ""} class="${cur(d)}"${i >= 4 ? " hidden" : ""}><span class="cn-at">${esc(d.at ? d.at.split(":")[1] : "All")}</span><span class="cn-t">${d.title ? `<b>${esc(d.title)}</b> <span class="faint">${esc(d.preview || "")}</span>` : `<span class="plain">${esc(d.preview || "")}</span>`}</span></a>`).join("")}${notes.length > 4 ? `<button class="cn-more" data-cnmore>Show all ${notes.length}</button>` : ""}</div>` : ""}</div>` : "";
     if (!load("bn-tip2", false)) html += `<div class="tip" id="tip"><span>Tap a word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your notebook, commentary and cross-references. Marks by a verse number: gold for a study, plum for a note, teal for a Field Guide page.</span><button class="linkish" id="tipx">Got it</button></div>`;
     if (!rd.items.length) return html + `<div class="empty">English text isn't available for this chapter.</div>`;
     let para = [], pending = [];
@@ -1285,6 +1369,15 @@
     flush();
     rd.fnAt = FN.at; FN = null;
     return `<div class="scripture" id="scripture">${html}</div>`;
+  }
+  // New marks after a note is added or removed: fetch the chapter again and redraw the text where it stands.
+  async function refreshChapter() {
+    if (!RD || !document.getElementById("scripture")) return;
+    const { book, ch, name, mode } = RD;
+    const rd = await api(`/read/${book}/${ch}`, { any: true });
+    if (!RD || RD.book !== book || RD.ch !== ch) return;
+    RD = { ...RD, ...rd, book, ch, name, mode };
+    keepPlace(redrawRead);
   }
   function redrawRead() {
     const el = document.getElementById("scripture");
@@ -1348,12 +1441,21 @@
     // Leave out spaces at the edges.
     while (s1 < o1 + n1.length && /\s/.test(n1.data[s1 - o1] || "")) s1++;
     while (e2 > o2 && /\s/.test(n2.data[e2 - o2 - 1] || "")) e2--;
-    const st = v1 * HLV + s1, en = v2 * HLV + e2;
+    // A selection that stops at the very start of the next verse ends with this one.
+    const st = v1 * HLV + s1, en = e2 === 0 && v2 > v1 ? (v2 - 1) * HLV + HLEND : v2 * HLV + e2;
     return en > st ? { book: RD.book, ch: RD.ch, s: st, e: en } : null;
   }
   async function setHl(range, color) {
     const r = await api("/highlights", { method: "POST", body: { ...range, color: color || null }, any: true });
-    if (RD && RD.book === range.book && RD.ch === range.ch) { RD.highlights = r.highlights; redrawRead(); }
+    if (RD && RD.book === range.book && RD.ch === range.ch) {
+      RD.highlights = r.highlights;
+      // Repaint the marks only: open note boxes, the selected verse and the place on screen stay.
+      const sc = document.getElementById("scripture");
+      if (!sc) return;
+      sc.querySelectorAll("mark.hl").forEach((m) => m.replaceWith(...m.childNodes));
+      sc.normalize();
+      paintHl();
+    }
   }
   const hlDots = (attr) => HL.map(([k, l]) => `<button class="hl-dot hl-${k}" ${attr}="${k}" aria-label="${l}" title="${l}"></button>`).join("")
     + `<button class="hl-dot hl-none" ${attr}="none" aria-label="Remove highlight" title="Remove highlight">${icon("x", "xs")}</button>`;
@@ -1379,6 +1481,16 @@
   });
   // Quick notes open right in the text, under their verse's paragraph, full width (not in the side pane).
   // Tap the plum mark again, or the X, to close. Edit there too.
+  // Scroll to a verse and open its quick notes in the text.
+  function openQnAt(v) {
+    closePanel();
+    const bv = document.querySelector(`#scripture .bv[data-v="${v}"]`);
+    if (!bv) return;
+    const r = bv.getClientRects()[0];
+    if (!r || r.top < 100 || r.top > innerHeight - 160) bv.scrollIntoView({ block: "start" });
+    const sc = document.getElementById("scripture");
+    if (!sc.querySelector(`.qn-open[data-v="${v}"]`)) toggleQn(v);
+  }
   async function toggleQn(v) {
     const sc = document.getElementById("scripture");
     const open = sc && sc.querySelector(`.qn-open[data-v="${v}"]`);
@@ -1389,7 +1501,9 @@
     const box = document.createElement("div");
     box.className = "qn-open"; box.dataset.v = v;
     box.innerHTML = `<p class="faint small">Loading...</p>`;
-    (bv.closest(".bp") || bv).after(box);
+    let at = bv.closest(".bp") || bv;
+    while (at.nextElementSibling && at.nextElementSibling.classList.contains("qn-open") && +at.nextElementSibling.dataset.v < v) at = at.nextElementSibling;
+    at.after(box);
     try {
       const ds = await Promise.all(ids.map((id) => api("/docs/" + id, { any: true })));
       box._docs = ds;
@@ -1425,8 +1539,8 @@
     }
     if (k === "del") {
       if (!confirm("Delete this note? This cannot be undone.")) return;
-      await api("/docs/" + d.id, { method: "DELETE", any: true }).catch((err) => toast(err.message));
-      META = null; toast("Deleted"); route();
+      try { await api("/docs/" + d.id, { method: "DELETE", any: true }); } catch (err) { return toast("Could not delete: " + err.message); }
+      META = null; toast("Deleted"); refreshChapter().catch(() => {});
     }
   }
   function bindScripture() {
@@ -1435,11 +1549,13 @@
     paintHl();
     sc.onclick = (e) => {
       if (e.target.closest(".qn-open")) return qnClick(e);
-      if (String(window.getSelection ? getSelection() : "").trim().length > 1) return; // selecting text, not tapping
+      const sel = window.getSelection && getSelection();
+      if (sel && !sel.isCollapsed && sc.contains(sel.anchorNode) && String(sel).trim().length > 1) return; // selecting Bible text, not tapping
       const more = e.target.closest("[data-cnmore]");
       if (more) { more.parentNode.querySelectorAll("a[hidden]").forEach((a) => (a.hidden = false)); more.remove(); return; }
       const mk = e.target.closest("[data-doc]");
       if (mk && mk.classList.contains("qn")) { e.preventDefault(); return toggleQn(+mk.closest(".bv").dataset.v); }
+      if (mk && mk.dataset.qv) { e.preventDefault(); return openQnAt(+mk.dataset.qv); }
       if (mk) { e.preventDefault(); return openStudyAt(+mk.dataset.doc, mk.dataset.anchor); }
       const bv = e.target.closest(".bv");
       if (!bv) return;
@@ -1533,10 +1649,11 @@
   // ---------- reading position and the way back ----------
   // Each chapter remembers the verse at the top of the screen, so you come back to where you were.
   const posOf = (b, c) => (load("bn-pos", {})[b + ":" + c] || 0);
+  let ROUTING = 0;
   function savePos() {
-    if (!RD || !new RegExp(`^#/read/${RD.book}/${RD.ch}(\\?|$)`).test(location.hash) || /tab=/.test(location.hash)) return;
+    if (ROUTING || !RD || RD.mode !== "read" || !document.getElementById("scripture") || document.body.classList.contains("nobible")) return;
     // The first verse that starts at or below the reading line (where a restored verse is placed: .bv scroll-margin-top).
-    const el = [...document.querySelectorAll("#scripture .bv")].find((x) => { const r = x.getClientRects()[0]; return r && r.top >= 68; });
+    const el = [...document.querySelectorAll("#scripture .bv")].find((x) => { const r = x.getClientRects()[0]; return r && r.top >= 100; });
     if (!el) return;
     const v = scrollY < 60 ? 0 : +el.dataset.v, k = RD.book + ":" + RD.ch, pos = load("bn-pos", {});
     if (pos[k] === v) return;
@@ -1589,7 +1706,7 @@
       mode === "commentary" ? api(`/commentary/${book}/${ch}`) : null,
       mode === "study" ? langChapter(book, ch) : null,
     ]);
-    RD = { ...rd, book, ch, name };
+    RD = { ...rd, book, ch, name, mode };
     deskClass();
     noteJump(book, ch);
     save("bn-last", { ...(lastRead() || {}), book, ch, label, v: posOf(book, ch) });
@@ -1626,6 +1743,7 @@
           <div class="il-words ${rtl ? "rtl" : ""}">${vv.words.map((w, i) => `<button class="wd" data-v="${vv.v}" data-w="${i}"><span class="og ${rtl ? "he" : ""}">${esc(ogForm(book, w.w))}</span><span class="gl">${esc(gloss(w.gloss))}</span></button>`).join("")}</div></div>`).join("")
         + `<p class="attr">${rtl ? "Hebrew: Leningrad Codex" : "Greek: NA27/28 text"}, word by word with English glosses. Data from STEPBible.org (Tyndale House, Cambridge), CC BY 4.0.</p>`;
     }
+    window.scrollTo(0, 0);
     $app.innerHTML = `
       <div class="ch-head"><div class="bk">${esc(name)}</div><div class="cn">${ch}</div>
         <div class="ch-meta">${nStudy ? `<span><b>${nStudy}</b> ${nStudy === 1 ? "study" : "studies"}</span>` : ""}${nNote ? `<span><b>${nNote}</b> ${nNote === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}${isNasb ? `<span class="tr-l">NASB 1995</span>` : `<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a>`}</div></div>
@@ -1651,7 +1769,7 @@
     if (!focus && mode === "read") { const pv = posOf(book, ch); const el = pv > 1 && document.getElementById("v" + pv); if (el) el.scrollIntoView({ block: "start" }); }
     if (focus && mode !== "commentary") {
       const el = document.getElementById("v" + focus);
-      if (el) setTimeout(() => { el.scrollIntoView({ block: "center" }); if (mode === "read" && params.get("open") !== "0") openVerse(book, ch, focus); }, 60);
+      if (el) { el.scrollIntoView({ block: "center" }); setTimeout(() => { if (mode === "read" && params.get("open") !== "0") openVerse(book, ch, focus); }, 60); }
     }
     // Swipe left or right on the page for the next or previous chapter.
     let t0 = null;
@@ -1682,7 +1800,7 @@
     if (s != null) for (let k = s; k <= e; k++) if (ws[k]) ws[k].classList.add("hit");
     const english = s != null && ws.length ? ws.slice(s, e + 1).map((x) => x.textContent).join(" ") : "";
     const $p = openPanel(panelHead(`<span class="eyebrow">${esc(label)}</span>`) + `<div class="pb" id="wbody"><p class="muted small">Loading...</p></div>`,
-      { short: true, onClose: () => document.querySelectorAll(".w.hit").forEach((x) => x.classList.remove("hit")) });
+      { short: true, onClose: () => { if (s != null) for (let k = s; k <= e; k++) if (ws[k]) ws[k].classList.remove("hit"); } });
     const L = await langChapter(book, ch);
     const verse = L && L.verses.find((x) => x.v === v);
     const words = verse ? verse.words : [];
@@ -1742,11 +1860,12 @@
   }
 
   // ---------- verse study panel ----------
+  const QDRAFT = {}; // unsaved quick notes, by verse label
   async function openVerse(book, ch, v, tab) {
     const name = Refs.name(book);
     const label = v ? `${name} ${ch}:${v}` : `${name} ${ch}`;
     document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel"));
-    const bv = document.querySelector(`.bv[data-v="${v}"]`);
+    const bv = document.querySelector(`#scripture .bv[data-v="${v}"]`);
     if (bv) bv.classList.add("sel");
     const nNotes = RD && RD.book === book && RD.ch === ch ? (RD.docs.starts[v] || []).length : 0;
     tab = tab || "notes";
@@ -1754,12 +1873,17 @@
     const $p = openPanel(panelHead(esc(label), `<a class="icon-btn" title="NASB 1995 on Bible Gateway" target="_blank" rel="noopener" href="${gateway(label)}">${icon("ext")}</a>`)
       + (v && RD && RD.book === book && RD.ch === ch ? `<div class="vhl"><span class="hl-l">Highlight verse</span>${hlDots("data-vhl")}</div>` : "")
       + `<div class="uline" id="vtabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div><div class="pb" id="vbody"></div>`,
-      { onClose: () => document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")) });
+      { onClose: () => bv && bv.classList.remove("sel") });
+    // The panel rises from the bottom: keep the tapped verse above it.
+    // (Run again once the tab's content is in, since the sheet grows upward as it fills.)
+    let lifted = false;
+    const lift = () => { if (lifted || !bv || wide3Panel() || $panel.hidden) return; const r = bv.getClientRects()[0], top = $panel.offsetTop; if (r && top > 120 && r.bottom > top - 12) { window.scrollBy(0, r.bottom - top + 24); lifted = true; } };
+    lift();
     const $b = $p.querySelector("#vbody");
     const $vh = $p.querySelector(".vhl");
     if ($vh) $vh.onclick = (e) => { const b = e.target.closest("[data-vhl]"); if (!b) return;
       setHl({ book, ch, s: v * HLV, e: v * HLV + HLEND }, b.dataset.vhl === "none" ? null : b.dataset.vhl)
-        .then(() => { const bv = document.querySelector(`.bv[data-v="${v}"]`); if (bv) bv.classList.add("sel"); }).catch((er) => toast(er.message)); };
+        .then(() => { const bv = document.querySelector(`#scripture .bv[data-v="${v}"]`); if (bv) bv.classList.add("sel"); }).catch((er) => toast(er.message)); };
     const textP = v ? cached(`/text/${book}/${ch}?v=${v}`).catch(() => null) : Promise.resolve(null);
     const comP = v ? cached(`/commentary/${book}/${ch}?v=${v}`).then((cv) => {
       const all = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);
@@ -1780,6 +1904,7 @@
       const vt = await verseText();
       // The Notebook tab leaves the verse text out (<!--vt--> marks where it would go).
       $b.innerHTML = html.includes("<!--vt-->") ? html.replace("<!--vt-->", "") : vt + html;
+      lift();
       $b.scrollTop = 0;
       BIND[t] && BIND[t](opts);
     };
@@ -1793,8 +1918,8 @@
             <button class="btn primary" data-ins="quote">${icon("plus")}Quote the verse</button><button class="btn" data-ins="ref">Insert ${esc(label)}</button></div></div>` : "";
         // Your notes on the verse and a new note come first, then the quote / insert box, then studies.
         const qn = d.sections.filter((h) => h.kind === "note"), sts = d.sections.filter((h) => h.kind !== "note");
-        return (qn.length ? `<h2 class="v-first">Your notes</h2>${hitGroups(qn)}` : "")
-          + `<h2${qn.length ? "" : ` class="v-first"`}>New note</h2><form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
+        return (qn.length ? `<h2 class="v-first">Your notes</h2><div class="vqn">${hitGroups(qn)}</div>` : "")
+          + `<h2${qn.length ? "" : ` class="v-first"`}>New note</h2><form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}">${esc(QDRAFT[label] || "")}</textarea>
             <div class="row"><button class="btn ${DK.doc ? "" : "primary"}" id="quicksave">Save note</button><button class="btn" type="button" id="newst">${icon("plus")}New study on ${esc(label)}</button></div></form>`
           + ins + (sts.length ? `<h2>Studies</h2>${hitGroups(sts)}` : "") + `<!--vt-->`
           + fgList(d.fieldGuide, "In your Field Guide");
@@ -1834,6 +1959,8 @@
     const BIND = {
       notes: () => {
         const f = $b.querySelector("#quick");
+        // What's typed here is kept (this visit) if the panel closes before it's saved.
+        $b.querySelector("#quicktext").addEventListener("input", (e) => { QDRAFT[label] = e.target.value; });
         f.onsubmit = async (e) => {
           e.preventDefault();
           const body = $b.querySelector("#quicktext").value.trim(), btn = $b.querySelector("#quicksave");
@@ -1841,8 +1968,8 @@
           btn.disabled = true;
           try {
             await api("/docs", { method: "POST", any: true, body: { kind: "note", passage: label, title: label, body, source: "Verse Notes" } });
-            META = null; toast("Saved"); closePanel();
-            if (RD && RD.book === book && RD.ch === ch) route();
+            META = null; toast("Saved"); delete QDRAFT[label]; closePanel();
+            if (RD && RD.book === book && RD.ch === ch) refreshChapter().catch(() => {});
           } catch (err) {
             btn.disabled = false;
             if (err.offline) {
@@ -1859,7 +1986,12 @@
           toDesk((ed) => ed.insertBlock(`<blockquote><b>${esc(label)}</b> "${esc(words)}"${words ? ` (${esc(t.translation || "BSB")})` : ""}</blockquote>`));
           if (!wide()) closePanel();
         }));
-        $b.querySelectorAll("a[data-doc]").forEach((a) => (a.onclick = (e) => { if (!wide()) return; e.preventDefault(); closePanel(); openDesk(+a.dataset.doc, { anchor: a.dataset.anchor }); }));
+        $b.querySelectorAll("a[data-doc]").forEach((a) => (a.onclick = (e) => {
+          // Your notes open in the text under the verse; studies open beside the Bible (or go to it on a phone).
+          if (a.closest(".vqn") && RD && RD.book === book && RD.ch === ch) { e.preventDefault(); return openQnAt(v); }
+          if (!wide()) return;
+          e.preventDefault(); closePanel(); openStudyAt(+a.dataset.doc, a.dataset.anchor);
+        }));
       },
       commentary: () => bindMore($b),
       compare: () => {
@@ -2187,9 +2319,24 @@
     const [p, query] = h.split("?");
     const params = new URLSearchParams(query || "");
     const parts = p.split("/").filter(Boolean);
+    // A link to a verse in the chapter already on screen: no rebuild, just show the verse.
+    if (parts[0] === "read" && RD && RD.book === +parts[1] && RD.ch === +parts[2] && !params.get("tab") && document.getElementById("scripture")) {
+      const v = +params.get("v") || 0, el = v && document.getElementById("v" + v);
+      document.querySelectorAll(".bv.focus").forEach((x) => x.classList.remove("focus"));
+      if (!el) { closePanel(); return; }
+      el.classList.add("focus");
+      const r = el.getClientRects()[0];
+      if (r.top < 70 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: "center" });
+      if (params.get("open") !== "0") openVerse(RD.book, RD.ch, v); else closePanel();
+      comTo(v);
+      return;
+    }
+    // Old "+" links: start the study from the chapter being read (before RD is cleared below).
+    if (parts[0] === "new") { location.replace(RD ? `#/read/${RD.book}/${RD.ch}` : "#/notes"); return newStudy(params.get("passage") || ""); }
+    clearTimeout(posT); savePos(); // keep the place in the chapter being left
     closePanel();
-    window.scrollTo(0, 0);
-    SEQ++;
+    if (parts[0] !== "read" && parts[0] !== "doc") window.scrollTo(0, 0);
+    SEQ++; ROUTING++;
     $app.ontouchstart = $app.ontouchend = null;
     if (parts[0] !== "read" && parts[0] !== "doc") RD = null;
     if (!RD) deskClass();
@@ -2197,7 +2344,6 @@
     try {
       if (!parts.length || parts[0] === "search") return await viewSearch(params);
       if (parts[0] === "doc") return await viewDoc(+parts[1], params);
-      if (parts[0] === "new") { location.replace(RD ? `#/read/${RD.book}/${RD.ch}` : "#/notes"); return newStudy(params.get("passage") || ""); }
       if (parts[0] === "note" || parts[0] === "study" || parts[0] === "edit") { location.replace("#/notes"); return; }
       if (parts[0] === "notes" && parts[1] === "book") return await viewBookStudies(+parts[2]);
       if (parts[0] === "notes") return await viewStudies(params);
@@ -2211,7 +2357,7 @@
       $app.innerHTML = `<div class="empty">Page not found. <a href="#/">Home</a></div>`;
     } catch (e) {
       if (e.message !== "signed out" && e.message !== "stale") $app.innerHTML = `<div class="empty">${esc(e.message)}. <a href="#/">Home</a></div>`;
-    }
+    } finally { ROUTING--; }
   }
 
   // While reading, the side rail (the tab bar on a phone) fades away as you scroll down, so the text has
@@ -2219,12 +2365,12 @@
   // pointer to the left edge brings them back.
   let lastY = 0;
   const wideRail = matchMedia("(min-width: 760px)");
-  const calm = (on) => { document.body.classList.toggle("calm", !!on); if (!on) document.body.classList.remove("peek", "up"); };
+  const calm = (on) => { const bc = document.body.classList; if (bc.contains("calm") !== !!on) { keepPlace(() => bc.toggle("calm", !!on)); lastY = scrollY; } if (!on) bc.remove("peek", "up"); };
   window.addEventListener("scroll", () => {
     const y = scrollY, d = y - lastY;
     if (Math.abs(d) < 6) return;
     lastY = y;
-    const reading = /^#\/read\//.test(location.hash) && !document.body.classList.contains("panel-open");
+    const reading = (/^#\/read\//.test(location.hash) || (/^#\/doc\//.test(location.hash) && !!document.getElementById("scripture"))) && !document.body.classList.contains("panel-open");
     const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
     const bc = document.body.classList;
     if (!reading || y <= 80) return calm(false);
@@ -2255,9 +2401,10 @@
     setTimeout(() => keepLibrary(), 6000);
     // Reopen the study that was open last time (tucked away on a phone).
     const side = load("bn-side", null);
-    if (side && wide()) setTimeout(() => openSide(side.id).catch(() => { forget("bn-side"); openCom(); }), 400);
-    else if (load("bn-com", 0) && wide()) setTimeout(openCom, 400);
+    // The panes take their place before the first chapter is drawn, so the page doesn't change shape as it loads.
     const open = load("bn-desk", null);
+    if (wide() && (side || load("bn-com", 0))) { DK.com = true; DK.front = open ? "doc" : "com"; if (!side) drawCom(); }
+    if (side && wide()) openSide(side.id, null, { restore: true }).catch(() => { forget("bn-side"); if (DK.com) drawCom(); });
     if (open && !/^#\/doc\//.test(location.hash)) openDesk(open.id).then(() => { if (!wide()) { DK.hidden = true; deskClass(); } }).catch(() => forget("bn-desk"));
     // Open where you left off, like a Bible on the nightstand.
     if (!location.hash || location.hash === "#" || location.hash === "#/") { const l = lastRead(); if (l && !sessionStorage.getItem("bn-opened")) { sessionStorage.setItem("bn-opened", "1"); location.replace(`#/read/${l.book}/${l.ch}`); return route(); } }

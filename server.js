@@ -120,7 +120,7 @@ app.get("/api/read/:book/:ch", wrap(async (req, res) => {
 // Highlights: paint a range of a chapter with a color, or clear it (color null). Answers the chapter's highlights.
 app.post("/api/highlights", wrap(async (req, res) => {
   const { book, ch, s: st, e, color } = req.body || {};
-  if (!(book >= 1 && book <= 66) || !(ch >= 1 && ch <= Refs.chapters(book)) || !Number.isInteger(st) || !Number.isInteger(e)) return res.status(400).json({ error: "Bad range." });
+  if (!(book >= 1 && book <= 66) || !(ch >= 1 && ch <= Refs.chapters(book)) || !Number.isInteger(st) || !Number.isInteger(e) || st < 100000 || e > 17699999 || e <= st || !Number.isInteger(book) || !Number.isInteger(ch)) return res.status(400).json({ error: "Bad range." });
   res.json({ highlights: await db.setHighlight(book, ch, st, e, color || null) });
 }));
 app.get("/api/text/:book/:ch", (req, res) => {

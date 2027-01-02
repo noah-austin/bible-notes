@@ -424,7 +424,7 @@ svg.i.xs { width: 13px; height: 13px; }
 /* ---- Wide screens: the tab bar becomes a side rail ---- */
 @media (min-width: 760px) {
   :root { --rail: 84px; }
-  body { padding-left: var(--rail); transition: padding-left 0.3s ease; }
+  body { padding-left: var(--rail); }
   .tabbar { top: 0; bottom: 0; left: 0; right: auto; width: 84px; height: auto; flex-direction: column; justify-content: flex-start; gap: 6px;
     padding: calc(var(--top-h) + 14px) 0 0; border-top: 0; border-right: 1px solid var(--rule-2); background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .tabbar::before { content: "Darash"; position: absolute; top: 0; left: 0; right: 0; height: var(--top-h); display: flex; align-items: center; justify-content: center;
@@ -434,7 +434,7 @@ svg.i.xs { width: 13px; height: 13px; }
   .tabbar a.on { background: var(--gold-soft); }
   body.panel-open .tabbar { right: auto; }
   main.wrap { padding-bottom: 60px; }
-  .edge-nav.p { left: calc(var(--rail) + 8px); transition: left 0.3s ease; }
+  .edge-nav.p { left: calc(var(--rail) + 8px); }
 }
 .arrange { list-style: none; padding: 0; margin: 6px 0 14px; }
 .arrange li { display: flex; align-items: center; gap: 4px; padding: 8px 0 8px 2px; border-bottom: 1px solid var(--rule-2); transition: background-color 0.3s; }
@@ -571,6 +571,8 @@ body.desk-open .scrim { z-index: 65; }
   .panel { width: min(430px, 46vw); }
   body.panel-open main.wrap { margin-right: min(430px, 46vw); }
   body.panel-open .edge-nav.n { right: calc(min(430px, 46vw) + 8px); }
+  body.panel-open:not(.desk-open) .tabbar, body.panel-open:not(.desk-open) .top { right: min(430px, 46vw); }
+  body.panel-open:not(.desk-open) .top { margin-right: min(430px, 46vw); }
   body.desk-open .scripture { font-size: calc(var(--read-size) * 0.94); }
   body.desk-open main.wrap.read { padding-left: 16px; padding-right: 16px; }
 }
@@ -773,7 +775,7 @@ html[data-theme="sepia"] { --woj: #9a2618; }
 .t-red .scripture .woj { color: var(--woj); }
 .t-red .scripture .woj .w.on, .t-red .scripture .woj .w:hover { color: var(--woj); }
 .vfn li b { font-family: var(--sans); color: var(--teal); margin-right: 6px; font-weight: 700; }
-.bv { scroll-margin-top: 72px; }
+.bv { scroll-margin-top: 104px; }
 
 /* Back to the place you jumped from */
 .backpill { position: fixed; z-index: 25; left: calc(var(--rail) + 14px); bottom: calc(var(--tab-h) + 12px + env(safe-area-inset-bottom));
@@ -830,7 +832,9 @@ body.calm.up .top, body.calm.up .backpill { transform: none; opacity: 1; pointer
   .dk-nb { display: inline-flex; }
   .dk-nb .lbl { display: none; }
   .dk-nb.on { background: var(--gold-soft); color: var(--ink); }
-  body.nobible .nb-only { display: inline-flex; }
+  body.nobible .nb-only, body.desk-open .nb-only, body.panel-open .nb-only { display: inline-flex; }
+  /* With a pane or the verse panel open the column is narrow: the side arrows would sit on the text, so they move to the top bar. */
+  body.desk-open .edge-nav, body.panel-open .edge-nav { display: none !important; }
   body.nobible main.wrap, body.nobible .edge-nav, body.nobible .backpill, body.nobible .sp3#sp3a, body.nobible .dk-split { display: none !important; }
   body.nobible .top, body.nobible.panel-open .top, body.nobible.three .top { margin-right: 0; right: 0; }
   body.nobible .desk { top: calc(var(--top-h) + env(safe-area-inset-top)); left: var(--rail); width: auto; border-left: 0; }
@@ -880,3 +884,8 @@ main.wrap > .ch-tabs { position: sticky; top: calc(var(--top-h) + env(safe-area-
 .qn-acts .linkish { font-size: 0.85rem; font-weight: 650; font-family: var(--sans); }
 .qn-b .row .btn { font-family: var(--sans); }
 .qn-b textarea.qn-ta { min-height: 64px; }
+
+/* A study is open: new studies start from N or the More menu, not the top bar. */
+@media (min-width: 760px) { body.desk-open .top a[aria-label="New study"] { display: none; } }
+/* Room under the last verses, so one near the end can still be scrolled above the verse panel. */
+body.panel-open main.wrap.read { padding-bottom: 60vh; }
