@@ -73,3 +73,7 @@
 - Offline (public/sw.js): network first, saved copy when offline or slow. Shell files are listed in `FILES` (add new
   front-end files there and bump `SHELL`). The app keeps the library (`keepLibrary`), can download every chapter
   (`keepBible`, Reading settings), and queues quick notes written offline (`bn-pending`). Sign out clears the cache.
+- Highlights (table `highlights`, db.js; POST /api/highlights {book, ch, s, e, color|null}; /api/read returns them): a place is
+  verse * 100000 + character offset in the verse's text, not counting verse numbers or anything inside `sup` (`hlNodes`).
+  Select text to get the color bar (`.hlbar`), or use the verse panel's colors for a whole verse (e = verse * 100000 + 99999).
+  Painting (`paintHl`) wraps text pieces in `mark.hl`; included in /api/export.json.

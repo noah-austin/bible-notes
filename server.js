@@ -113,9 +113,15 @@ app.get("/api/read/:book/:ch", wrap(async (req, res) => {
   res.json({
     book: b, ch: c, name: Refs.name(b), chapters: Refs.chapters(b), translation: (({ name, short }) => ({ name, short }))(english.which(b, c)),
     items: english.chapter(b, c) || [], notes: english.notes(b, c), words: align.chapter(b, c),
-    docs: await docs.chapter(b, c),
+    docs: await docs.chapter(b, c), highlights: await db.highlights(b, c),
     fieldGuide: fg.forPassage(b, c, null, null), fgCounts: fg.verseCounts(b, c),
   });
+}));
+// Highlights: paint a range of a chapter with a color, or clear it (color null). Answers the chapter's highlights.
+app.post("/api/highlights", wrap(async (req, res) => {
+  const { book, ch, s: st, e, color } = req.body || {};
+  if (!(book >= 1 && book <= 66) || !(ch >= 1 && ch <= Refs.chapters(book)) || !Number.isInteger(st) || !Number.isInteger(e)) return res.status(400).json({ error: "Bad range." });
+  res.json({ highlights: await db.setHighlight(book, ch, st, e, color || null) });
 }));
 app.get("/api/text/:book/:ch", (req, res) => {
   const b = +req.params.book, c = +req.params.ch, vs = +req.query.v || 0, ve = +req.query.ve || 0;
@@ -295,7 +301,7 @@ app.post("/api/reindex", wrap(async (req, res) => res.json({ docs: await docs.re
 // ---- Export: everything, as JSON or Markdown ----
 app.get("/api/export.json", wrap(async (req, res) => {
   res.setHeader("Content-Disposition", `attachment; filename="bible-notes-${new Date().toISOString().slice(0, 10)}.json"`);
-  res.json({ exported: new Date().toISOString(), docs: await docs.all() });
+  res.json({ exported: new Date().toISOString(), docs: await docs.all(), highlights: await db.allHighlights() });
 }));
 app.get("/api/export.md", wrap(async (req, res) => {
   const list = await docs.all();

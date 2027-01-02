@@ -1290,9 +1290,95 @@
     el.outerHTML = scriptureHtml(RD, 0);
     bindScripture();
   }
+
+  // ---------- highlights ----------
+  // Select words in the text and pick a color (or use a verse panel's colors for the whole verse). A place is
+  // verse * 100000 + character offset in the verse's own text: verse numbers, note marks and footnote letters
+  // are not counted, so the places don't move when those are shown or hidden. Stored in the database (db.js).
+  const HL = [["yellow", "Yellow"], ["green", "Green"], ["blue", "Blue"], ["pink", "Pink"], ["orange", "Orange"]];
+  const HLV = 100000, HLEND = 99999;
+  // The counted text pieces of the chapter, in order: [textNode, verse, offset of its start in the verse].
+  function hlNodes(root) {
+    const out = [];
+    root.querySelectorAll(".bv[data-v]").forEach((bv) => {
+      const v = +bv.dataset.v;
+      let off = 0;
+      const w = document.createTreeWalker(bv, NodeFilter.SHOW_TEXT, { acceptNode: (n) => n.parentElement.closest("sup") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      for (let n = w.nextNode(); n; n = w.nextNode()) { out.push([n, v, off]); off += n.length; }
+    });
+    return out;
+  }
+  function paintHl() {
+    const sc = document.getElementById("scripture");
+    if (!sc || !RD) return;
+    const list = RD.highlights || [];
+    if (!list.length) return;
+    for (const [n, v, off] of hlNodes(sc)) {
+      const a = v * HLV + off, b = a + n.length;
+      // The pieces of this text node covered by highlights, split at their edges.
+      const cuts = [];
+      for (const h of list) { const x = Math.max(a, h.s), y = Math.min(b, h.e); if (x < y) cuts.push([x - a, y - a, h.color]); }
+      if (!cuts.length) continue;
+      cuts.sort((p, q) => p[0] - q[0]);
+      const frag = document.createDocumentFragment();
+      let at = 0;
+      for (const [x, y, col] of cuts) {
+        if (x < at) continue;
+        if (x > at) frag.appendChild(document.createTextNode(n.data.slice(at, x)));
+        const m = document.createElement("mark"); m.className = "hl hl-" + col; m.textContent = n.data.slice(x, y);
+        frag.appendChild(m); at = y;
+      }
+      if (at < n.length) frag.appendChild(document.createTextNode(n.data.slice(at)));
+      n.parentNode.replaceChild(frag, n);
+    }
+  }
+  // The selection in the text as a range of places, or null.
+  function hlRange() {
+    const sel = window.getSelection && getSelection();
+    const sc = document.getElementById("scripture");
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !sc || !RD) return null;
+    const r = sel.getRangeAt(0);
+    if (!sc.contains(r.commonAncestorContainer)) return null;
+    const hit = hlNodes(sc).filter(([n]) => r.intersectsNode(n));
+    if (!hit.length) return null;
+    const [n1, v1, o1] = hit[0], [n2, v2, o2] = hit[hit.length - 1];
+    let s1 = o1 + (n1 === r.startContainer ? r.startOffset : 0), e2 = o2 + (n2 === r.endContainer ? r.endOffset : n2.length);
+    // Leave out spaces at the edges.
+    while (s1 < o1 + n1.length && /\s/.test(n1.data[s1 - o1] || "")) s1++;
+    while (e2 > o2 && /\s/.test(n2.data[e2 - o2 - 1] || "")) e2--;
+    const st = v1 * HLV + s1, en = v2 * HLV + e2;
+    return en > st ? { book: RD.book, ch: RD.ch, s: st, e: en } : null;
+  }
+  async function setHl(range, color) {
+    const r = await api("/highlights", { method: "POST", body: { ...range, color: color || null }, any: true });
+    if (RD && RD.book === range.book && RD.ch === range.ch) { RD.highlights = r.highlights; redrawRead(); }
+  }
+  const hlDots = (attr) => HL.map(([k, l]) => `<button class="hl-dot hl-${k}" ${attr}="${k}" aria-label="${l}" title="${l}"></button>`).join("")
+    + `<button class="hl-dot hl-none" ${attr}="none" aria-label="Remove highlight" title="Remove highlight">${icon("x", "xs")}</button>`;
+  // The color bar shows while words in the text are selected.
+  const $hlbar = document.createElement("div");
+  $hlbar.className = "hlbar"; $hlbar.hidden = true;
+  $hlbar.innerHTML = `<span class="hl-l">Highlight</span>${hlDots("data-hl")}`;
+  document.body.appendChild($hlbar);
+  let hlSel = null, hlT = 0;
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(hlT);
+    hlT = setTimeout(() => { const r = hlRange(); if (r) hlSel = r; $hlbar.hidden = !r; }, 120);
+  });
+  // Keep the selection when the bar is pressed.
+  $hlbar.addEventListener("pointerdown", (e) => e.preventDefault());
+  $hlbar.addEventListener("mousedown", (e) => e.preventDefault());
+  $hlbar.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-hl]");
+    if (!b || !hlSel) return;
+    const r = hlSel; hlSel = null; $hlbar.hidden = true;
+    getSelection().removeAllRanges();
+    setHl(r, b.dataset.hl === "none" ? null : b.dataset.hl).catch((er) => toast("Could not save the highlight: " + er.message));
+  });
   function bindScripture() {
     const sc = document.getElementById("scripture");
     if (!sc) return;
+    paintHl();
     sc.onclick = (e) => {
       if (String(window.getSelection ? getSelection() : "").trim().length > 1) return; // selecting text, not tapping
       const more = e.target.closest("[data-cnmore]");
@@ -1607,9 +1693,14 @@
     tab = tab || "notes";
     const T = [["notes", "Notebook", nNotes || ""], ["commentary", "Commentary"], ["compare", "Compare"], ["xref", "Cross-refs"], ["orig", isHeb(book) ? "Hebrew" : "Greek"]];
     const $p = openPanel(panelHead(esc(label), `<a class="icon-btn" title="NASB 1995 on Bible Gateway" target="_blank" rel="noopener" href="${gateway(label)}">${icon("ext")}</a>`)
+      + (v && RD && RD.book === book && RD.ch === ch ? `<div class="vhl"><span class="hl-l">Highlight verse</span>${hlDots("data-vhl")}</div>` : "")
       + `<div class="uline" id="vtabs">${T.map(([k, l, n]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div><div class="pb" id="vbody"></div>`,
       { onClose: () => document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")) });
     const $b = $p.querySelector("#vbody");
+    const $vh = $p.querySelector(".vhl");
+    if ($vh) $vh.onclick = (e) => { const b = e.target.closest("[data-vhl]"); if (!b) return;
+      setHl({ book, ch, s: v * HLV, e: v * HLV + HLEND }, b.dataset.vhl === "none" ? null : b.dataset.vhl)
+        .then(() => { const bv = document.querySelector(`.bv[data-v="${v}"]`); if (bv) bv.classList.add("sel"); }).catch((er) => toast(er.message)); };
     const textP = v ? cached(`/text/${book}/${ch}?v=${v}`).catch(() => null) : Promise.resolve(null);
     const comP = v ? cached(`/commentary/${book}/${ch}?v=${v}`).then((cv) => {
       const all = cv.commentaries.map((c) => ({ ...c, entries: c.entries.filter((e) => e.vs != null) })).filter((c) => c.entries.length);

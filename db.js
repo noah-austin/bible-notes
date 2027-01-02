@@ -43,6 +43,15 @@ async function migrate() {
     CREATE INDEX IF NOT EXISTS commentary_entries_bc_idx ON commentary_entries (book, chapter);
     CREATE INDEX IF NOT EXISTS commentary_entries_c_idx ON commentary_entries (commentary_id, book, chapter);
     CREATE INDEX IF NOT EXISTS commentary_entries_search_idx ON commentary_entries USING gin (search);
+    -- Highlights in the Bible text. A place is verse * 100000 + character offset in the verse's text (verse
+    -- numbers and footnote letters not counted); s is inclusive, e exclusive. e = verse * 100000 + 99999 means
+    -- to the end of that verse.
+    CREATE TABLE IF NOT EXISTS highlights (
+      id serial PRIMARY KEY, book smallint NOT NULL, chapter smallint NOT NULL,
+      s integer NOT NULL, e integer NOT NULL, color text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS highlights_bc_idx ON highlights (book, chapter);
     CREATE TABLE IF NOT EXISTS commentary_compare (
       book smallint NOT NULL, chapter smallint NOT NULL, vs smallint NOT NULL,
       input_hash text NOT NULL, result jsonb NOT NULL, model text NOT NULL DEFAULT '',
@@ -232,5 +241,27 @@ async function deleteCommentary(slug) {
   return rowCount > 0;
 }
 
+const HL_COLORS = ["yellow", "green", "blue", "pink", "orange"];
+async function highlights(book, ch) {
+  const { rows } = await pool.query("SELECT s, e, color FROM highlights WHERE book = $1 AND chapter = $2 ORDER BY s", [book, ch]);
+  return rows;
+}
+// Paint [s, e) with a color, or clear it (color null). What was there before keeps the parts outside the range.
+async function setHighlight(book, ch, s, e, color) {
+  if (!(e > s)) return highlights(book, ch);
+  if (color && !HL_COLORS.includes(color)) throw new Error("Unknown color.");
+  await tx(async (c) => {
+    const { rows } = await c.query("DELETE FROM highlights WHERE book = $1 AND chapter = $2 AND s < $4 AND e > $3 RETURNING s, e, color", [book, ch, s, e]);
+    const keep = [];
+    for (const r of rows) { if (r.s < s) keep.push([r.s, s, r.color]); if (r.e > e) keep.push([e, r.e, r.color]); }
+    if (color) keep.push([s, e, color]);
+    for (const [a, b, col] of keep) await c.query("INSERT INTO highlights (book, chapter, s, e, color) VALUES ($1, $2, $3, $4, $5)", [book, ch, a, b, col]);
+  });
+  return highlights(book, ch);
+}
+async function allHighlights() {
+  const { rows } = await pool.query("SELECT book, chapter, s, e, color, created_at FROM highlights ORDER BY book, chapter, s");
+  return rows;
+}
 
-module.exports = { KINDS, pool, tx, migrate, bibleRows, saveBibleBook, STRUCTURAL, getCompare, saveCompare, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary };
+module.exports = { highlights, setHighlight, allHighlights, KINDS, pool, tx, migrate, bibleRows, saveBibleBook, STRUCTURAL, getCompare, saveCompare, commentaries, upsertCommentary, addCommentaryEntries, commentaryFor, commentaryCounts, searchCommentary, deleteCommentary };
