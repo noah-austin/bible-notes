@@ -1572,7 +1572,7 @@
     $app.innerHTML = `
       <div class="ch-head"><div class="bk">${esc(name)}</div><div class="cn">${ch}</div>
         <div class="ch-meta">${nStudy ? `<span><b>${nStudy}</b> ${nStudy === 1 ? "study" : "studies"}</span>` : ""}${nNote ? `<span><b>${nNote}</b> ${nNote === 1 ? "note" : "notes"}</span>` : ""}${nFg ? `<span class="fgc"><b>${nFg}</b> Field Guide</span>` : ""}${isNasb ? `<span class="tr-l">NASB 1995</span>` : `<a href="${gateway(label)}" target="_blank" rel="noopener" title="The text here is the BSB. This opens the NASB 1995 on Bible Gateway.">BSB<span class="faint"> / NASB</span>${icon("ext", "xs")}</a>`}</div></div>
-      <div class="uline" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
+      <div class="uline ch-tabs" style="justify-content:center">${modes.map(([k, l, n]) => `<a class="${k === mode ? "on" : ""}" href="#/read/${book}/${ch}${k === "read" ? "" : "?tab=" + k}">${l}${n ? `<span class="n">${n}</span>` : ""}</a>`).join("")}</div>
       ${body}
       <div class="pager">${prev ? `<a href="${href(prev)}"><span>Previous</span>${esc(Refs.name(prev[0]))} ${prev[1]}</a>` : ""}${next ? `<a class="n" href="${href(next)}"><span>Next</span>${esc(Refs.name(next[0]))} ${next[1]}</a>` : ""}</div>
       ${prev ? `<a class="edge-nav p" href="${href(prev)}" aria-label="Previous chapter">${icon("left")}</a>` : ""}${next ? `<a class="edge-nav n" href="${href(next)}" aria-label="Next chapter">${icon("right")}</a>` : ""}
@@ -2157,36 +2157,10 @@
     }
   }
 
-  // While reading, the top bar and the tab bar (the side rail on an iPad) fade away as you scroll
-  // down, so the text has the whole screen. Scrolling up, reaching the end, or moving the
-  // pointer to the left edge brings them back.
+  // The top bar and side rail stay put while reading (they used to fade away on scroll). The chapter's tabs
+  // (Text, Greek, Commentary, Notebook) stick under the top bar, so they are in reach anywhere in the chapter.
   let lastY = 0;
-  const wideRail = matchMedia("(min-width: 760px)");
   const calm = (on) => { document.body.classList.toggle("calm", !!on); if (!on) document.body.classList.remove("peek", "up"); };
-  window.addEventListener("scroll", () => {
-    const y = scrollY, d = y - lastY;
-    if (Math.abs(d) < 6) return;
-    lastY = y;
-    const reading = /^#\/read\//.test(location.hash) && !document.body.classList.contains("panel-open");
-    const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
-    const bc = document.body.classList;
-    if (!reading || y <= 80) return calm(false);
-    // At the end of the chapter the bars come back, but on a wide screen not the side rail: it would narrow the
-    // text, change the page's height and start a loop of jumping that keeps you from reaching the bottom.
-    if (atEnd) { if (wideRail.matches && bc.contains("calm")) bc.add("up"); else calm(false); return; }
-    if (d > 0) { calm(true); bc.remove("up"); return; }
-    // Scrolling back up: on a phone the bars return. On a wide screen only the top bar does, over the text;
-    // the side rail stays away (it would push the text sideways) until the top of the page or the left edge.
-    if (wideRail.matches && bc.contains("calm")) bc.add("up"); else calm(false);
-  }, { passive: true });
-  // With a mouse or trackpad, the bars peek back over the text only when the pointer reaches the very edge of
-  // the screen, and they lie on top of the text, so nothing moves under the pointer.
-  document.addEventListener("mousemove", (e) => {
-    const bc = document.body.classList;
-    if (!bc.contains("calm")) return bc.remove("peek");
-    if (e.clientX < 6 || e.clientY < 6) bc.add("peek");
-    else if (bc.contains("peek") && e.clientX > 110 && e.clientY > 70) bc.remove("peek");
-  }, { passive: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") calm(false); });
 
   applySettings();

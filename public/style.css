@@ -866,3 +866,4 @@ mark.hl { color: inherit; border-radius: 2px; padding: 0.06em 0; -webkit-box-dec
 .hl-dot.hl-pink { background: #f28bab; } .hl-dot.hl-orange { background: #f5a34a; }
 .panel .vhl { padding: 0 18px 10px; }
 .pb h2.v-first { margin-top: 4px; }
+main.wrap > .ch-tabs { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 15; background: var(--paper); margin-left: -8px; margin-right: -8px; padding: 0 8px; }
