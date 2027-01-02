@@ -82,6 +82,7 @@
     tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8 8z"/><circle cx="8" cy="8.5" r="1.3"/>',
     pin: '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    swap: '<path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/>',
     layers: '<path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
     grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
@@ -485,6 +486,8 @@
 
   async function newStudy(passage, kind) {
     try {
+      // A study already open (with something in it) moves beside the new one, to read while you write.
+      if (wide() && DK.doc && !DK.side) { collect(); if (DK.doc.title.trim() || DK.doc.body.trim()) DK.pendingSide = DK.id; }
       const d = await api("/docs", { method: "POST", body: { kind: kind || "study", title: "", passage: passage || "", body: "" }, any: true });
       META = null;
       location.hash = `#/doc/${d.id}?edit=1`;
@@ -521,6 +524,7 @@
     const nb = shown && wide() && DK.nobible && !!RD;
     const three = both && (threeOk() || nb);
     document.body.classList.toggle("nobible", nb);
+    document.querySelectorAll(".pane-tabs").forEach((t) => (t.outerHTML = paneTabs(t.querySelector(".on[data-dk='front-com']") ? "com" : "doc")));
     if (nb) document.body.classList.remove("calm");
     document.querySelectorAll("[data-dk='nobible']").forEach((b) => {
       b.classList.toggle("on", nb);
@@ -539,7 +543,7 @@
     if (showDoc) growTitles();
     if (any) $pill.innerHTML = DK.front === "com" ? `${icon("layers", "sm")}<span>Commentary</span>` : `${icon("note", "sm")}<span>${esc(docName(DK.doc))}</span>`;
   }
-  const comShown = () => DK.com && !$cp.hidden;
+  const comShown = () => DK.com && !DK.side && !$cp.hidden;
   // The title boxes size to their text; that can only be measured while the pane is showing.
   function growTitles() {
     ["edtitle", "edsub"].forEach((k) => { const t = document.getElementById(k); if (t && t.offsetParent) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; } });
@@ -563,7 +567,8 @@
     openVerse(+m[1], +m[2], +m[3]);
     return true;
   }
-  const paneTabs = (on) => `<div class="pane-tabs"><button data-dk="front-doc" class="${on === "doc" ? "on" : ""}">${icon("note", "sm")}Study</button><button data-dk="front-com" class="${on === "com" ? "on" : ""}">${icon("layers", "sm")}Commentary</button></div>`;
+  const comTab = () => DK.side ? `${icon("note", "sm")}<span class="pt-t">${esc(docName(DK.side))}</span>` : `${icon("layers", "sm")}Commentary`;
+  const paneTabs = (on) => `<div class="pane-tabs"><button data-dk="front-doc" class="${on === "doc" ? "on" : ""}">${icon("note", "sm")}<span class="pt-t">${DK.side && DK.doc ? esc(docName(DK.doc)) : "Study"}</span></button><button data-dk="front-com" class="${on === "com" ? "on" : ""}">${comTab()}</button></div>`;
   window.addEventListener("resize", deskClass);
   $pill.onclick = () => { DK.hidden = false; deskClass(); };
 
@@ -606,6 +611,7 @@
     drawDesk();
     deskClass();
     if (o.anchor) scrollDeskTo(o.anchor);
+    if (DK.pendingSide) { const sid = DK.pendingSide; DK.pendingSide = 0; if (sid !== id) openSide(sid).catch(() => {}); }
   }
 
   async function closeDesk() {
@@ -829,10 +835,12 @@
   function openDeskMore() {
     const d = DK.doc;
     const $p = openPanel(panelHead(esc(docName(d))) + `<div class="pb"><div class="list">
+        <button class="item row-item menu" data-m="side"><div class="t">Open another study beside this one</div></button>
         <button class="item row-item menu" data-m="kind"><div class="t">${d.kind === "note" ? "Make this a study" : "Make this a single note"}</div></button>
         <a class="item row-item menu" href="/api/export.md"><div class="t">Export everything (Markdown)</div></a>
         <button class="item row-item menu danger" data-m="del"><div class="t">Delete ${d.kind === "note" ? "note" : "study"}</div></button></div>
         <p class="faint small" style="margin-top:14px">Created ${esc(date(d.created_at))}. Updated ${esc(date(d.updated_at))}.</p></div>`, { short: true });
+    $p.querySelector('[data-m="side"]').onclick = () => pickSide();
     $p.querySelector('[data-m="kind"]').onclick = async () => {
       collect();
       await flushSave();
@@ -942,12 +950,14 @@
     deskClass();
   }
   function closeCom() {
-    forget("bn-com");
-    DK.com = false; DK.front = "doc";
+    forget("bn-com"); forget("bn-side");
+    DK.com = false; DK.side = null; DK.front = "doc";
     $cp.innerHTML = ""; delete $cp.dataset.ch;
     deskClass();
   }
   async function drawCom() {
+    if (DK.side) return drawSide();
+    delete $cp.dataset.side;
     const rd = RD;
     const head = (chips) => `${paneTabs("com")}
       <div class="dk-head">
@@ -977,10 +987,60 @@
     $cp.dataset.ch = rd.book + ":" + rd.ch;
     $cp.dataset.slug = pick ? pick.slug : "";
   }
+  // ---------- a second study beside the first (read only) ----------
+  // The commentary pane can hold an older study to read while writing the open one. It takes the commentary's
+  // place in every layout (three columns, tabs, Bible hidden). Swap makes it the one you write in.
+  DK.side = null;
+  async function openSide(id, anchor) {
+    if (DK.doc && DK.id === id) return;
+    const d = await api("/docs/" + id, { any: true });
+    collect(); if (DK.dirty) saveDoc();
+    DK.side = d; DK.com = true; DK.front = "com"; DK.hidden = false;
+    save("bn-com", 1); save("bn-side", { id });
+    delete $cp.dataset.side;
+    drawSide();
+    deskClass();
+    if (anchor && anchor !== "top") { const el = $cp.querySelector("#s-" + CSS.escape(anchor)); const body = document.getElementById("cpbody"); if (el && body) body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 12; }
+  }
+  function drawSide() {
+    const d = DK.side;
+    if ($cp.dataset.side === String(d.id)) return;
+    $cp.innerHTML = `${paneTabs("com")}
+      <div class="dk-head">
+        <button class="icon-btn dk-min" data-dk="min" aria-label="Show the Bible">${icon("left")}<span class="lbl">Bible</span></button>
+        <span class="dk-title"><span class="faint">Reading </span>${esc(docName(d))}</span>
+        <div class="dk-acts">${nbBtn()}
+          <button class="icon-btn" data-dk="swap" aria-label="Write in this study instead" title="Write in this study instead">${icon("swap")}</button>
+          <button class="icon-btn" data-dk="tocom" aria-label="Show commentary here instead" title="Show commentary here instead">${icon("layers")}</button>
+          <button class="icon-btn" data-dk="close" aria-label="Close this study" title="Close this study">${icon("x")}</button></div>
+      </div>
+      <div class="dk-body" id="cpbody"><article class="sheet doc">${readHtml(d).replace(/<button class="linkish" data-dk="edit">Start writing<\/button>/, "")}</article></div>`;
+    $cp.dataset.side = String(d.id);
+    delete $cp.dataset.ch;
+  }
+  async function pickSide() {
+    const data = await api("/docs");
+    const list = data.docs.filter((d) => d.id !== DK.id);
+    const row = (d) => `<button class="item row-item menu" data-side="${d.id}"><div class="t">${esc(docName(d))}<div class="faint small">${catBadge(d.source)}${esc(d.passage || "")}</div></div></button>`;
+    const $p = openPanel(panelHead("Open beside your study") + `<div class="pb"><input type="search" id="sideq" placeholder="Filter by title or passage" autocomplete="off" style="margin-bottom:10px">
+      <div class="list" id="sidel">${list.map(row).join("")}</div></div>`);
+    const q = $p.querySelector("#sideq");
+    q.oninput = () => { const t = q.value.toLowerCase().trim(); $p.querySelector("#sidel").innerHTML = list.filter((d) => !t || `${docName(d)} ${d.passage || ""} ${d.source || ""}`.toLowerCase().includes(t)).map(row).join(""); };
+    $p.querySelector("#sidel").onclick = (e) => { const b = e.target.closest("[data-side]"); if (b) { closePanel(); openSide(+b.dataset.side).catch((er) => toast(er.message)); } };
+  }
+  async function swapSide() {
+    const a = DK.side, bId = DK.id;
+    DK.side = null; delete $cp.dataset.side;
+    await openDesk(a.id);
+    const back = () => { forget("bn-side"); drawCom(); deskClass(); };
+    if (bId) await openSide(bId).catch(back); else back();
+  }
   $cp.addEventListener("click", (e) => {
     const b = e.target.closest("[data-dk]");
     if (b) {
       const k = b.dataset.dk;
+      if (k === "swap") { swapSide().catch((er) => toast(er.message)); return; }
+      if (k === "tocom") { DK.side = null; forget("bn-side"); delete $cp.dataset.side; drawCom(); deskClass(); return; }
       if (k === "close") closeCom();
       if (k === "nobible") toggleBible();
       if (k === "min") { DK.hidden = true; deskClass(); }
@@ -1253,6 +1313,7 @@
 
   // Open a study at a section: beside the Bible on wide screens, full screen on a phone.
   function openStudyAt(id, anchor) {
+    if (wide() && DK.doc && DK.id !== id) return openSide(id, anchor).then(() => toast("Opened beside your study. The swap button writes in it instead.")).catch((e) => toast(e.message));
     if (wide()) return openDesk(id, { anchor }).catch((e) => toast(e.message));
     location.hash = docHref(id, anchor);
   }
@@ -2038,7 +2099,9 @@
     setTimeout(() => { flushDrafts().catch(() => {}); sendPending(); }, 1500);
     setTimeout(() => keepLibrary(), 6000);
     // Reopen the study that was open last time (tucked away on a phone).
-    if (load("bn-com", 0) && wide()) setTimeout(openCom, 400);
+    const side = load("bn-side", null);
+    if (side && wide()) setTimeout(() => openSide(side.id).catch(() => { forget("bn-side"); openCom(); }), 400);
+    else if (load("bn-com", 0) && wide()) setTimeout(openCom, 400);
     const open = load("bn-desk", null);
     if (open && !/^#\/doc\//.test(location.hash)) openDesk(open.id).then(() => { if (!wide()) { DK.hidden = true; deskClass(); } }).catch(() => forget("bn-desk"));
     // Open where you left off, like a Bible on the nightstand.

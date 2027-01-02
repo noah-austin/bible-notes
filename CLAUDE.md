@@ -24,6 +24,9 @@
   "Hide the Bible" (`DK.nobible`, localStorage bn-nobible, book button in each pane head, key H; >= 760px and only while a chapter
   is open, `body.nobible`): for reading from a printed Bible, the study and/or commentary fill the screen (side by side when both,
   divider share `F3.n`); the top bar gets chapter arrows, and verse links in the panes open the verse panel instead of moving the Bible.
+  A second study can sit in the commentary pane, read only (`DK.side`, `openSide`, `drawSide`, localStorage bn-side): from the
+  study's More menu, from the chapter's study list while a study is open, or automatically when a new study is started while
+  one is open. Its swap button makes it the one being written.
 - The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 760px, so iPad portrait too;
   full screen with a Bible button on phones). Verse and word panels rise from the bottom of the Bible side while a
   study is open and offer "Quote the verse", "Insert reference" and "Add to study". Keyboard shortcuts are listed

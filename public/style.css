@@ -840,3 +840,4 @@ body.calm.up .top, body.calm.up .backpill { transform: none; opacity: 1; pointer
   body.nobible .sp3#sp3b { top: calc(var(--top-h) + env(safe-area-inset-top)); }
   body.nobible .dk-body { padding-left: 22px; padding-right: 22px; }
 }
+.pane-tabs .pt-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 24ch; }
