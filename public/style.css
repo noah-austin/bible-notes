@@ -865,3 +865,4 @@ mark.hl { color: inherit; border-radius: 2px; padding: 0.06em 0; -webkit-box-dec
 .hl-dot.hl-yellow { background: #f2c94c; } .hl-dot.hl-green { background: #6fcf7f; } .hl-dot.hl-blue { background: #6aa8f5; }
 .hl-dot.hl-pink { background: #f28bab; } .hl-dot.hl-orange { background: #f5a34a; }
 .panel .vhl { padding: 0 18px 10px; }
+.pb h2.v-first { margin-top: 4px; }

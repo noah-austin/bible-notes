@@ -1720,7 +1720,8 @@
       $b.innerHTML = `<p class="faint small">Loading...</p>`;
       const html = await TABS[t](opts);
       if (cur !== t || !document.body.contains($b)) return;
-      $b.innerHTML = (await verseText()) + html;
+      const vt = await verseText();
+      $b.innerHTML = html.includes("<!--vt-->") ? html.replace("<!--vt-->", vt) : vt + html;
       $b.scrollTop = 0;
       BIND[t] && BIND[t](opts);
     };
@@ -1732,9 +1733,13 @@
         if (tb) tb.innerHTML = `Notebook${nOn ? `<span class="n">${nOn}</span>` : ""}`;
         const ins = DK.doc ? `<div class="to-desk"><div class="faint tiny">Into ${deskTarget()}</div><div class="row">
             <button class="btn primary" data-ins="quote">${icon("plus")}Quote the verse</button><button class="btn" data-ins="ref">Insert ${esc(label)}</button></div></div>` : "";
-        return ins + (d.sections.length ? `<h2>In your notebook</h2>${hitGroups(d.sections)}` : "")
-          + `<h2>Quick note</h2><form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
+        // Your notes on the verse and a new note come first, then studies, then the verse text (<!--vt-->).
+        const qn = d.sections.filter((h) => h.kind === "note"), sts = d.sections.filter((h) => h.kind !== "note");
+        return (qn.length ? `<h2 class="v-first">Your notes</h2>${hitGroups(qn)}` : "")
+          + `<h2${qn.length ? "" : ` class="v-first"`}>New note</h2><form id="quick" class="quick"><textarea id="quicktext" rows="2" placeholder="Jot a note on ${esc(label)}"></textarea>
             <div class="row"><button class="btn ${DK.doc ? "" : "primary"}" id="quicksave">Save note</button><button class="btn" type="button" id="newst">${icon("plus")}New study on ${esc(label)}</button></div></form>`
+          + (sts.length ? `<h2>Studies</h2>${hitGroups(sts)}` : "")
+          + `<h2>The verse</h2><!--vt-->` + ins
           + fgList(d.fieldGuide, "In your Field Guide");
       },
       commentary: async (o) => {
