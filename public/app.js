@@ -508,11 +508,25 @@
   // the Bible) when the screen is wide enough; otherwise tabs at the top of the pane flip between them.
   const $cp = document.getElementById("cpane");
   const threeOk = () => window.innerWidth >= 1100;
+  // "Hide the Bible" (for reading from a printed Bible): on iPad and computer widths, while a chapter is open,
+  // the study and/or the commentary take the whole screen, side by side when both are open. The top bar stays,
+  // so the passage picker and the chapter arrows still move the commentary along.
+  DK.nobible = !!load("bn-nobible", false);
+  const sideBySide = () => document.body.classList.contains("three");
   function deskClass() {
     if (!DK.doc && DK.front === "doc") DK.front = "com";
     if (!DK.com && DK.front === "com") DK.front = "doc";
-    const both = !!DK.doc && DK.com, three = both && threeOk(), any = !!DK.doc || DK.com;
+    const both = !!DK.doc && DK.com, any = !!DK.doc || DK.com;
     const shown = any && (wide() || !DK.hidden);
+    const nb = shown && wide() && DK.nobible && !!RD;
+    const three = both && (threeOk() || nb);
+    document.body.classList.toggle("nobible", nb);
+    if (nb) document.body.classList.remove("calm");
+    document.querySelectorAll("[data-dk='nobible']").forEach((b) => {
+      b.classList.toggle("on", nb);
+      b.title = nb ? "Show the Bible (H)" : "Hide the Bible, for reading from a printed one (H)";
+      b.setAttribute("aria-label", nb ? "Show the Bible" : "Hide the Bible");
+    });
     const showDoc = shown && !!DK.doc && (three || DK.front === "doc");
     const showCom = shown && DK.com && (three || DK.front === "com");
     document.body.classList.toggle("desk-open", shown);
@@ -531,6 +545,24 @@
     ["edtitle", "edsub"].forEach((k) => { const t = document.getElementById(k); if (t && t.offsetParent) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; } });
   }
   // Tabs that flip between the study and the commentary when both are open but not side by side.
+  const nbBtn = () => { const on = document.body.classList.contains("nobible");
+    return `<button class="icon-btn dk-nb${on ? " on" : ""}" data-dk="nobible" aria-label="${on ? "Show" : "Hide"} the Bible" title="${on ? "Show the Bible (H)" : "Hide the Bible, for reading from a printed one (H)"}">${icon("book")}<span class="lbl">Bible</span></button>`; };
+  function toggleBible() {
+    DK.nobible = !DK.nobible;
+    if (DK.nobible) save("bn-nobible", 1); else forget("bn-nobible");
+    deskClass();
+    toast(DK.nobible ? "Bible hidden. Use the arrows at the top to change chapters." : "Bible shown");
+  }
+  // With the Bible hidden, a verse reference in a pane opens the verse in a panel instead of moving the
+  // (hidden) Bible, which would also move the commentary away from the chapter being studied.
+  function nbVerse(e, a) {
+    if (!document.body.classList.contains("nobible")) return false;
+    const m = /^#\/read\/(\d+)\/(\d+)\?(?:.*&)?v=(\d+)/.exec(a.getAttribute("href"));
+    if (!m) return false;
+    e.preventDefault();
+    openVerse(+m[1], +m[2], +m[3]);
+    return true;
+  }
   const paneTabs = (on) => `<div class="pane-tabs"><button data-dk="front-doc" class="${on === "doc" ? "on" : ""}">${icon("note", "sm")}Study</button><button data-dk="front-com" class="${on === "com" ? "on" : ""}">${icon("layers", "sm")}Commentary</button></div>`;
   window.addEventListener("resize", deskClass);
   $pill.onclick = () => { DK.hidden = false; deskClass(); };
@@ -602,6 +634,7 @@
         <span class="dk-status" id="dkstatus"></span>
         <div class="dk-acts">
           ${secs.length > 1 ? `<button class="icon-btn" data-dk="toc" aria-label="Sections" title="Sections">${icon("list")}</button>` : ""}
+          ${nbBtn()}
           <button class="icon-btn" data-dk="com" aria-label="Commentary beside the text" title="Commentary (C)">${icon("layers")}</button>
           <button class="icon-btn" data-dk="print" aria-label="Print" title="Print">${icon("print")}</button>
           <button class="icon-btn" data-dk="more" aria-label="More" title="More">${icon("more")}</button>
@@ -824,7 +857,8 @@
       if (k === "read") setMode(false);
       if (k === "edit") setMode(true);
       if (k === "close") closeDesk();
-      if (k === "com") { if (!DK.com) openCom(); else if (threeOk() && wide()) closeCom(); else { DK.front = "com"; deskClass(); } }
+      if (k === "com") { if (!DK.com) openCom(); else if (sideBySide() && wide()) closeCom(); else { DK.front = "com"; deskClass(); } }
+      if (k === "nobible") toggleBible();
       if (k === "front-com") { collect(); if (DK.dirty) saveDoc(); DK.front = "com"; deskClass(); }
       if (k === "min") { DK.hidden = true; deskClass(); }
       if (k === "print") { collect(); if (DK.edit) setMode(false); setTimeout(() => window.print(), 50); }
@@ -834,6 +868,7 @@
     }
     // A reference in the study opens beside it; on a phone the study tucks away to show it.
     const a = e.target.closest("a[href^='#/read/']");
+    if (a && nbVerse(e, a)) return;
     if (a && !wide()) { DK.hidden = true; deskClass(); }
   });
 
@@ -857,8 +892,8 @@
   // Three columns (Bible, commentary, study): drag either divider to share the width differently.
   // The left one moves the edge between the Bible and the commentary; the right one, between the commentary
   // and the study. Shares are kept as fractions of the screen beside the side bar.
-  const F3 = { c: 1 / 3, d: 1 / 3, ...load("bn-three", {}) };
-  const setF3 = () => { const r = document.documentElement.style; r.setProperty("--f3c", F3.c.toFixed(4)); r.setProperty("--f3d", F3.d.toFixed(4)); };
+  const F3 = { c: 1 / 3, d: 1 / 3, n: 0.5, ...load("bn-three", {}) };
+  const setF3 = () => { const r = document.documentElement.style; r.setProperty("--f3c", F3.c.toFixed(4)); r.setProperty("--f3d", F3.d.toFixed(4)); r.setProperty("--f3n", F3.n.toFixed(4)); };
   setF3();
   for (const id of ["sp3a", "sp3b"]) {
     const el = document.createElement("div");
@@ -869,14 +904,15 @@
       const move = (ev) => {
         const avail = window.innerWidth - 84, minP = 260 / avail, minB = 380 / avail;
         const fromRight = (window.innerWidth - ev.clientX) / avail; // share to the right of the pointer
-        if (id === "sp3a") F3.c = Math.max(minP, Math.min(1 - minB - F3.d, fromRight - F3.d));
+        if (document.body.classList.contains("nobible")) F3.n = Math.max(minP, Math.min(1 - minP, fromRight));
+        else if (id === "sp3a") F3.c = Math.max(minP, Math.min(1 - minB - F3.d, fromRight - F3.d));
         else { const tot = F3.c + F3.d; F3.d = Math.max(minP, Math.min(tot - minP, fromRight)); F3.c = tot - F3.d; }
         setF3();
       };
       const up = () => {
         el.classList.remove("drag");
         window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-        save("bn-three", { c: +F3.c.toFixed(4), d: +F3.d.toFixed(4) });
+        save("bn-three", { c: +F3.c.toFixed(4), d: +F3.d.toFixed(4), n: +F3.n.toFixed(4) });
       };
       window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
     });
@@ -917,7 +953,7 @@
       <div class="dk-head">
         <button class="icon-btn dk-min" data-dk="min" aria-label="Show the Bible">${icon("left")}<span class="lbl">Bible</span></button>
         <span class="dk-title">Commentary${rd ? `<span class="faint"> on ${esc(rd.name)} ${rd.ch}</span>` : ""}</span>
-        <div class="dk-acts"><button class="icon-btn" data-dk="close" aria-label="Close commentary" title="Close commentary (C)">${icon("x")}</button></div>
+        <div class="dk-acts">${nbBtn()}<button class="icon-btn" data-dk="close" aria-label="Close commentary" title="Close commentary (C)">${icon("x")}</button></div>
       </div>${chips || ""}`;
     if (!rd) {
       $cp.innerHTML = head() + `<div class="dk-body"><div class="empty">Open a chapter to see its commentary here.</div></div>`;
@@ -946,12 +982,14 @@
     if (b) {
       const k = b.dataset.dk;
       if (k === "close") closeCom();
+      if (k === "nobible") toggleBible();
       if (k === "min") { DK.hidden = true; deskClass(); }
       if (k === "front-doc") { DK.front = "doc"; deskClass(); }
       if (k === "comsel") { DK.comSlug = b.dataset.slug; save("bn-com-slug", DK.comSlug); drawCom(); }
       return;
     }
     const a = e.target.closest("a[href^='#/read/']");
+    if (a && nbVerse(e, a)) return;
     if (a && !wide()) { DK.hidden = true; deskClass(); }
   });
   // Scroll the commentary pane to the entry covering a verse.
@@ -981,7 +1019,7 @@
   const KEYS = [
     ["Cmd K", "Go to a passage, or search"], ["/", "Search"], ["Left / Right", "Previous / next chapter"],
     ["Cmd E", "Switch the study between Read and Edit"], ["Cmd S", "Save now (it also saves as you type)"], ["Cmd \\", "Close or reopen the study"],
-    ["N", "New study"], ["B", "Back to the place you jumped from"], ["C", "Commentary beside the text (again to close)"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
+    ["N", "New study"], ["B", "Back to the place you jumped from"], ["C", "Commentary beside the text (again to close)"], ["H", "Hide or show the Bible, for reading from a printed one"], ["1  2  3  4", "Read, Notebook, Home, Field Guide"], ["Esc", "Close a panel"],
     ["Cmd Opt 1 / 3 / 0", "Section, sub-heading, text"], ["Cmd Shift 8 / 7", "Bullets, numbered list"], ["Tab / Shift Tab", "Nest a list item, or move it back out"], ["Cmd Shift .", "Verse box"], ["Cmd Shift A", "Application box"], ["Cmd B / Cmd I", "Bold, italic"],
   ];
   function openKeys() {
@@ -1010,6 +1048,7 @@
       return;
     }
     if (k === "c") { e.preventDefault(); if (DK.com && (comShown() || !DK.doc)) closeCom(); else if (DK.com) { DK.front = "com"; DK.hidden = false; deskClass(); } else openCom(); return; }
+    if (k === "h" && (DK.doc || DK.com) && wide()) { e.preventDefault(); toggleBible(); return; }
     if (k === "n") { e.preventDefault(); newStudy(RD ? `${RD.name} ${RD.ch}` : ""); return; }
     if (k === "b" && RD) { const b = backSpot(RD.book, RD.ch); if (b) { e.preventDefault(); location.hash = `#/read/${b.book}/${b.ch}`; } return; }
     if (e.key === "?") { e.preventDefault(); openKeys(); return; }
@@ -1329,9 +1368,13 @@
     const focus = +params.get("v") || 0;
     const name = Refs.name(book);
     const label = `${name} ${ch}`;
+    // Chapter arrows beside the picker show only while the Bible is hidden (the edge arrows are hidden then).
+    const pv = ch > 1 ? [book, ch - 1] : book > 1 ? [book - 1, Refs.chapters(book - 1)] : null;
+    const nx = ch < Refs.chapters(book) ? [book, ch + 1] : book < 66 ? [book + 1, 1] : null;
+    const nbArrow = (t, ic, lbl) => t ? `<a class="icon-btn nb-only" href="#/read/${t[0]}/${t[1]}" aria-label="${lbl}" title="${lbl} (${ic === "left" ? "Left" : "Right"} arrow)">${icon(ic)}</a>` : `<span class="icon-btn nb-only nb-gap"></span>`;
     chrome("read", {
       read: mode === "read", left: `<a class="icon-btn" href="#/books" aria-label="Books">${icon("grid")}</a>`,
-      mid: `<button class="ref-btn" data-act="picker"><span>${esc(label)}</span>${icon("down")}</button>`,
+      mid: `${nbArrow(pv, "left", "Previous chapter")}<button class="ref-btn" data-act="picker"><span>${esc(label)}</span>${icon("down")}</button>${nbArrow(nx, "right", "Next chapter")}`,
       right: `<button class="icon-btn aa" data-act="settings" aria-label="Reading settings">Aa</button>${DK.doc ? "" : newBtn(label)}`,
     });
     const [rd, d, com, lang] = await Promise.all([
@@ -1341,6 +1384,7 @@
       mode === "study" ? langChapter(book, ch) : null,
     ]);
     RD = { ...rd, book, ch, name };
+    deskClass();
     noteJump(book, ch);
     save("bn-last", { ...(lastRead() || {}), book, ch, label, v: posOf(book, ch) });
     const chapters = Refs.chapters(book);
@@ -1932,6 +1976,7 @@
     SEQ++;
     $app.ontouchstart = $app.ontouchend = null;
     if (parts[0] !== "read" && parts[0] !== "doc") RD = null;
+    if (!RD) deskClass();
     if (!wide() && parts[0] !== "doc" && DK.doc) { DK.hidden = true; deskClass(); }
     try {
       if (!parts.length || parts[0] === "search") return await viewSearch(params);

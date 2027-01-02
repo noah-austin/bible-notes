@@ -21,6 +21,9 @@
   tables were converted into docs and then dropped (db.js migrate).
 - Commentary pane (`#cpane`, `DK.com`, `drawCom`): commentary on the chapter being read; follows chapter changes and
   verse taps scroll it. With a study also open: three columns at >= 1100px (`body.three`), else tabs (`DK.front`). Layout in `deskClass`.
+  "Hide the Bible" (`DK.nobible`, localStorage bn-nobible, book button in each pane head, key H; >= 760px and only while a chapter
+  is open, `body.nobible`): for reading from a printed Bible, the study and/or commentary fill the screen (side by side when both,
+  divider share `F3.n`); the top bar gets chapter arrows, and verse links in the panes open the verse panel instead of moving the Bible.
 - The study desk: an open study sits beside the Bible (right pane, resizable, on iPad/computer widths >= 760px, so iPad portrait too;
   full screen with a Bible button on phones). Verse and word panels rise from the bottom of the Bible side while a
   study is open and offer "Quote the verse", "Insert reference" and "Add to study". Keyboard shortcuts are listed

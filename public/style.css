@@ -819,3 +819,24 @@ body.calm.up .top, body.calm.up .backpill { transform: none; opacity: 1; pointer
 .xr-key { font-weight: 500; }
 .xr-key b { font-weight: 700; color: var(--ink); }
 .xr-alt { display: block; font-weight: 400; font-size: 0.78rem; color: var(--ink-3); margin-top: 1px; }
+
+/* ---- Bible hidden (reading from a printed Bible): the study and/or commentary take the screen ---- */
+.dk-nb, .nb-only { display: none; }
+.nb-gap { visibility: hidden; width: 38px; }
+.dk-body .com-pane { max-width: 720px; margin: 0 auto; }
+@media (min-width: 760px) {
+  .dk-nb { display: inline-flex; }
+  .dk-nb .lbl { display: none; }
+  .dk-nb.on { background: var(--gold-soft); color: var(--ink); }
+  body.nobible .nb-only { display: inline-flex; }
+  body.nobible main.wrap, body.nobible .edge-nav, body.nobible .backpill, body.nobible .sp3#sp3a, body.nobible .dk-split { display: none !important; }
+  body.nobible .top, body.nobible.panel-open .top, body.nobible.three .top { margin-right: 0; right: 0; }
+  body.nobible .desk { top: calc(var(--top-h) + env(safe-area-inset-top)); left: var(--rail); width: auto; border-left: 0; }
+  body.nobible .panel, body.nobible.three .panel { right: 0; }
+  /* Both open: commentary on the left, study on the right, one divider between them (--f3n: the study's share). */
+  body.nobible.three { --w3d: calc((100vw - var(--rail)) * var(--f3n, 0.5)); }
+  body.nobible.three .desk#desk { left: auto; width: var(--w3d); border-left: 1px solid var(--rule); }
+  body.nobible.three .cpane { left: var(--rail); right: var(--w3d); width: auto; border-left: 0; }
+  body.nobible .sp3#sp3b { top: calc(var(--top-h) + env(safe-area-inset-top)); }
+  body.nobible .dk-body { padding-left: 22px; padding-right: 22px; }
+}
