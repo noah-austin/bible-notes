@@ -1444,9 +1444,12 @@
       const bv = e.target.closest(".bv");
       if (!bv) return;
       const v = +bv.dataset.v;
-      if (comShown() && !e.target.closest(".w")) { document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")); bv.classList.add("sel"); return comTo(v); }
+      // With the commentary open, tapping the verse's text scrolls the commentary to it; the verse number
+      // still opens the verse panel.
+      if (comShown() && !e.target.closest(".w") && !e.target.closest(".bvn")) { document.querySelectorAll(".bv.sel").forEach((x) => x.classList.remove("sel")); bv.classList.add("sel"); return comTo(v); }
       const w = e.target.closest(".w");
       if (w && RD.words) return openWord(RD.book, RD.ch, v, { i: [...bv.querySelectorAll(".w")].indexOf(w) });
+      if (comShown()) comTo(v);
       openVerse(RD.book, RD.ch, v);
     };
     const tx = document.getElementById("tipx");
@@ -2211,10 +2214,36 @@
     }
   }
 
-  // The top bar and side rail stay put while reading (they used to fade away on scroll). The chapter's tabs
-  // (Text, Greek, Commentary, Notebook) stick under the top bar, so they are in reach anywhere in the chapter.
+  // While reading, the side rail (the tab bar on a phone) fades away as you scroll down, so the text has
+  // the whole width. The top bar stays, with the chapter tabs stuck under it. Scrolling up, reaching the end, or moving the
+  // pointer to the left edge brings them back.
   let lastY = 0;
+  const wideRail = matchMedia("(min-width: 760px)");
   const calm = (on) => { document.body.classList.toggle("calm", !!on); if (!on) document.body.classList.remove("peek", "up"); };
+  window.addEventListener("scroll", () => {
+    const y = scrollY, d = y - lastY;
+    if (Math.abs(d) < 6) return;
+    lastY = y;
+    const reading = /^#\/read\//.test(location.hash) && !document.body.classList.contains("panel-open");
+    const atEnd = innerHeight + y >= document.documentElement.scrollHeight - 40;
+    const bc = document.body.classList;
+    if (!reading || y <= 80) return calm(false);
+    // At the end of the chapter the bars come back, but on a wide screen not the side rail: it would narrow the
+    // text, change the page's height and start a loop of jumping that keeps you from reaching the bottom.
+    if (atEnd) { if (wideRail.matches && bc.contains("calm")) bc.add("up"); else calm(false); return; }
+    if (d > 0) { calm(true); bc.remove("up"); return; }
+    // Scrolling back up: on a phone the bars return. On a wide screen only the top bar does, over the text;
+    // the side rail stays away (it would push the text sideways) until the top of the page or the left edge.
+    if (wideRail.matches && bc.contains("calm")) bc.add("up"); else calm(false);
+  }, { passive: true });
+  // With a mouse or trackpad, the bars peek back over the text only when the pointer reaches the very edge of
+  // the screen, and they lie on top of the text, so nothing moves under the pointer.
+  document.addEventListener("mousemove", (e) => {
+    const bc = document.body.classList;
+    if (!bc.contains("calm")) return bc.remove("peek");
+    if (e.clientX < 6 || e.clientY < 6) bc.add("peek");
+    else if (bc.contains("peek") && e.clientX > 110 && e.clientY > 70) bc.remove("peek");
+  }, { passive: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") calm(false); });
 
   applySettings();

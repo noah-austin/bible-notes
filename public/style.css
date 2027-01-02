@@ -96,7 +96,6 @@ main.wrap.read { max-width: 680px; padding-left: 22px; padding-right: 22px; }
 
 /* Reading: the bars fade away while you scroll down, and come back when you scroll up. */
 .top, .tabbar { transition: transform 0.3s ease, opacity 0.3s ease; }
-body.calm .top { transform: translateY(-100%); opacity: 0; pointer-events: none; }
 body.calm .tabbar { transform: translateY(100%); opacity: 0; pointer-events: none; }
 :root { --rail: 0px; }
 @media (min-width: 760px) {
