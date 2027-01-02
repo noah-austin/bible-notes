@@ -867,3 +867,17 @@ mark.hl { color: inherit; border-radius: 2px; padding: 0.06em 0; -webkit-box-dec
 .panel .vhl { padding: 0 18px 10px; }
 .pb h2.v-first { margin-top: 4px; }
 main.wrap > .ch-tabs { position: sticky; top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 15; background: var(--paper); margin-left: -8px; margin-right: -8px; padding: 0 8px; }
+
+/* A quick note opened in the text, under its verse */
+.qn-open { margin: -4px 0 18px; font-family: var(--sans); }
+.qn-card { background: var(--plum-soft); border-left: 3px solid var(--plum); border-radius: 10px; padding: 10px 14px 12px; margin-bottom: 8px; }
+.qn-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.qn-at { display: inline-flex; align-items: center; gap: 5px; color: var(--plum); font-size: 0.8rem; font-weight: 700; }
+.qn-acts { display: inline-flex; align-items: center; gap: 4px; }
+.qn-acts .icon-btn { padding: 4px; }
+.qn-b { font-family: var(--serif); font-size: 1rem; line-height: 1.55; color: var(--ink); margin-top: 4px; }
+.qn-b p { margin: 0.3em 0; }
+.qn-ta { width: 100%; font: inherit; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; background: var(--surface); color: var(--ink); margin: 4px 0 8px; resize: vertical; }
+.qn-acts .linkish { font-size: 0.85rem; font-weight: 650; font-family: var(--sans); }
+.qn-b .row .btn { font-family: var(--sans); }
+.qn-b textarea.qn-ta { min-height: 64px; }

@@ -77,3 +77,5 @@
   verse * 100000 + character offset in the verse's text, not counting verse numbers or anything inside `sup` (`hlNodes`).
   Select text to get the color bar (`.hlbar`), or use the verse panel's colors for a whole verse (e = verse * 100000 + 99999).
   Painting (`paintHl`) wraps text pieces in `mark.hl`; included in /api/export.json.
+- Verse marks: gold = study (opens beside), plum = quick note (opens in the text under its verse: `toggleQn`, edit/save/delete
+  there), teal = Field Guide. The top bar no longer hides on scroll; the chapter tabs (`.ch-tabs`) stick under it.

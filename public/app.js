@@ -1377,15 +1377,69 @@
     getSelection().removeAllRanges();
     setHl(r, b.dataset.hl === "none" ? null : b.dataset.hl).catch((er) => toast("Could not save the highlight: " + er.message));
   });
+  // Quick notes open right in the text, under their verse's paragraph, full width (not in the side pane).
+  // Tap the plum mark again, or the X, to close. Edit there too.
+  async function toggleQn(v) {
+    const sc = document.getElementById("scripture");
+    const open = sc && sc.querySelector(`.qn-open[data-v="${v}"]`);
+    if (open) return open.remove();
+    const bv = sc.querySelector(`.bv[data-v="${v}"]`);
+    const ids = [...new Set((RD.docs.starts[v] || []).filter((x) => x.kind === "note").map((x) => x.doc))];
+    if (!bv || !ids.length) return;
+    const box = document.createElement("div");
+    box.className = "qn-open"; box.dataset.v = v;
+    box.innerHTML = `<p class="faint small">Loading...</p>`;
+    (bv.closest(".bp") || bv).after(box);
+    try {
+      const ds = await Promise.all(ids.map((id) => api("/docs/" + id, { any: true })));
+      box._docs = ds;
+      box.innerHTML = ds.map(qnCard).join("");
+    } catch (err) { box.innerHTML = `<p class="faint small">Could not load: ${esc(err.message)}</p>`; }
+  }
+  const qnCard = (d) => `<div class="qn-card" data-id="${d.id}"><div class="qn-h"><span class="qn-at">${icon("edit", "xs")}${esc(d.passage || d.title || "Note")}</span>
+      <span class="qn-acts"><button class="linkish" data-qn="edit">Edit</button><button class="icon-btn" data-qn="close" aria-label="Close">${icon("x", "sm")}</button></span></div>
+      <div class="qn-b">${d.body.trim() ? renderDoc(d) : `<p class="faint">Empty note</p>`}</div></div>`;
+  async function qnClick(e) {
+    const b = e.target.closest("[data-qn]");
+    if (!b) return;
+    e.preventDefault();
+    const box = b.closest(".qn-open"), card = b.closest(".qn-card"), d = (box._docs || []).find((x) => x.id === +card.dataset.id);
+    const k = b.dataset.qn;
+    if (k === "close") return box.remove();
+    if (!d) return;
+    if (k === "edit") {
+      card.querySelector(".qn-b").innerHTML = `<textarea class="qn-ta" rows="2">${esc(d.body)}</textarea>
+        <div class="row"><button class="btn primary" data-qn="save">Save</button><button class="btn" data-qn="cancel">Cancel</button><button class="btn danger" data-qn="del">Delete</button></div>`;
+      const ta = card.querySelector(".qn-ta"); ta.style.height = "auto"; ta.style.height = Math.max(70, ta.scrollHeight + 4) + "px"; ta.focus();
+      return;
+    }
+    if (k === "cancel") { card.outerHTML = qnCard(d); return; }
+    if (k === "save") {
+      const body = card.querySelector(".qn-ta").value;
+      b.disabled = true;
+      try {
+        const x = await api("/docs/" + d.id, { method: "PUT", any: true, body: { base: d.updated_at, body } });
+        Object.assign(d, x); card.outerHTML = qnCard(d); toast("Saved");
+      } catch (err) { b.disabled = false; toast("Could not save: " + err.message); }
+      return;
+    }
+    if (k === "del") {
+      if (!confirm("Delete this note? This cannot be undone.")) return;
+      await api("/docs/" + d.id, { method: "DELETE", any: true }).catch((err) => toast(err.message));
+      META = null; toast("Deleted"); route();
+    }
+  }
   function bindScripture() {
     const sc = document.getElementById("scripture");
     if (!sc) return;
     paintHl();
     sc.onclick = (e) => {
+      if (e.target.closest(".qn-open")) return qnClick(e);
       if (String(window.getSelection ? getSelection() : "").trim().length > 1) return; // selecting text, not tapping
       const more = e.target.closest("[data-cnmore]");
       if (more) { more.parentNode.querySelectorAll("a[hidden]").forEach((a) => (a.hidden = false)); more.remove(); return; }
       const mk = e.target.closest("[data-doc]");
+      if (mk && mk.classList.contains("qn")) { e.preventDefault(); return toggleQn(+mk.closest(".bv").dataset.v); }
       if (mk) { e.preventDefault(); return openStudyAt(+mk.dataset.doc, mk.dataset.anchor); }
       const bv = e.target.closest(".bv");
       if (!bv) return;
