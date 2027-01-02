@@ -1261,7 +1261,7 @@
     const cur = (d) => (DK.id === d.id && DK.doc ? "cur" : "");
     let html = covering.length ? `<div class="ch-studies">${studies.map((d) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${cur(d)}">${icon("note", "sm")}<span><b>${esc(docName(d))}</b><span class="faint">${catBadge(d.source)}${d.sections ? plural(d.sections, "section") + " here" : "Covers this chapter"}</span></span>${icon("right", "sm")}</a>`).join("")}
       ${notes.length ? `<div class="ch-notes"><div class="cn-h">${plural(notes.length, "note")}</div>${notes.map((d, i) => `<a href="${docHref(d.id)}" data-doc="${d.id}" class="${cur(d)}"${i >= 4 ? " hidden" : ""}><span class="cn-at">${esc(d.at ? d.at.split(":")[1] : "All")}</span><span class="cn-t">${d.title ? `<b>${esc(d.title)}</b> <span class="faint">${esc(d.preview || "")}</span>` : `<span class="plain">${esc(d.preview || "")}</span>`}</span></a>`).join("")}${notes.length > 4 ? `<button class="cn-more" data-cnmore>Show all ${notes.length}</button>` : ""}</div>` : ""}</div>` : "";
-    if (!load("bn-tip2", false)) html += `<div class="tip" id="tip"><span>Tap a word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your notebook, commentary and cross-references. A gold mark means a study section or note starts there.</span><button class="linkish" id="tipx">Got it</button></div>`;
+    if (!load("bn-tip2", false)) html += `<div class="tip" id="tip"><span>Tap a word for the ${isHeb(rd.book) ? "Hebrew" : "Greek"}. Tap a verse number for your notebook, commentary and cross-references. Marks by a verse number: gold for a study, plum for a note, teal for a Field Guide page.</span><button class="linkish" id="tipx">Got it</button></div>`;
     if (!rd.items.length) return html + `<div class="empty">English text isn't available for this chapter.</div>`;
     let para = [], pending = [];
     const flush = () => {
@@ -1275,7 +1275,9 @@
       if (it[0] === "s") { flush(); const nv = rd.items.slice(i).find((x) => x[0] === "v"); html += `<p class="bs">${markup(it[1], nv ? nv[1] : 1)}</p>`; continue; }
       if (it[0] === "p") { flush(); continue; }
       const v = it[1], st = D.starts[v] || [], f = fgC[v] || 0;
-      const marks = (st.length ? `<span class="nm" data-doc="${st[0].doc}" data-anchor="${esc(st[0].anchor)}" title="${esc(st.map((x) => x.heading || x.title).join("; "))}">${icon("note", "xs")}${st.length > 1 ? st.length : ""}</span>` : "")
+      // One mark per kind, each its own color: studies (gold), quick notes (plum), Field Guide pages (teal).
+      const mark = (list, cls, ic, what) => list.length ? `<span class="nm${cls}" data-doc="${list[0].doc}" data-anchor="${esc(list[0].anchor)}" title="${esc(what + ": " + list.map((x) => x.heading || x.title).join("; "))}">${icon(ic, "xs")}${list.length > 1 ? list.length : ""}</span>` : "";
+      const marks = mark(st.filter((x) => x.kind !== "note"), "", "note", "Study") + mark(st.filter((x) => x.kind === "note"), " qn", "edit", "Note")
         + (f ? `<span class="nm fg" title="Field Guide pages">${icon("talk", "xs")}${f > 1 ? f : ""}</span>` : "");
       para.push(`<span class="bv${v === focus ? " focus" : ""}" id="v${v}" data-v="${v}"><sup class="bvn${marks ? " has" : ""}">${v}${marks}</sup>${wordsHtml(it[2], v)}</span>`);
       for (const x of st) pending.push(`<a class="note-mini" href="${docHref(x.doc, x.anchor)}" data-doc="${x.doc}" data-anchor="${esc(x.anchor)}"><span class="on">${rd.ch}:${v}${x.ve ? "-" + x.ve : ""}</span><b>${esc(x.heading || x.title)}</b><span class="sn">${esc(x.title)}</span></a>`);

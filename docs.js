@@ -207,7 +207,7 @@ async function chapter(book, ch) {
     // Where a note sits in this chapter, e.g. "8:1-4" (empty when it covers the whole chapter).
     if (r.main && r.vs != null && r.chapter === ch && !r.ch2 && (!d.at || r.sec < 0)) d.at = `${ch}:${r.vs}${r.ve && r.ve !== r.vs ? "-" + r.ve : ""}`;
     if (r.main && r.vs != null && r.chapter === ch && !r.ch2) {
-      (starts[r.vs] = starts[r.vs] || []).push({ doc: r.doc_id, anchor: r.anchor, heading: r.heading, title: r.title, ve: r.ve });
+      (starts[r.vs] = starts[r.vs] || []).push({ doc: r.doc_id, anchor: r.anchor, heading: r.heading, title: r.title, ve: r.ve, kind: r.kind });
     }
   }
   return { docs: [...docs.values()].sort((a, b) => b.main - a.main || b.sections - a.sections), starts };
